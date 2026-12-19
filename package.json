@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "@excalidraw/excalidraw": "^0.18.1",
+    "esbuild": "^0.28.2",
+    "mermaid": "^13.0.0",
+    "playwright-core": "^1.66.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "name": "diagram-design-system",
+  "private": true,
+  "type": "module"
+}

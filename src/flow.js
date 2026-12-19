@@ -1,0 +1,99 @@
+import {checkCenteredPorts} from "./port-centers.mjs";
+import mermaid from 'mermaid';
+import {convertToExcalidrawElements as convert,exportToSvg} from '@excalidraw/excalidraw';
+import {relayout} from './layout.js';
+import {placeBound} from './native-labels.mjs';
+import {relation} from './route-candidates.mjs';
+const params={mainHeight:83,otherHeight:83,boundLabels:true};
+const points=a=>a.points.map(([x,y])=>[x+a.x,y+a.y]);
+const segs=p=>p.slice(1).map((q,i)=>[p[i],q]);
+const extendsInto=(p,q,r,m=0)=>Math.min(p[0],q[0])-m<r[2]&&Math.max(p[0],q[0])+m>r[0]&&Math.min(p[1],q[1])-m<r[3]&&Math.max(p[1],q[1])+m>r[1];
+const hits=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];
+const normal=s=>String(s).replace(/\s+/gu,'');
+function fail(s){throw Error(s);}
+function validateLabels(arrows,labels,boxes){
+ let checks=0;
+ for(const [i,l] of labels.entries()){
+  if(boxes.some(b=>hits(l.b,[b.x,b.y,b.x+b.width,b.y+b.height])))fail('라벨이 박스를 가림: '+l.text);
+  if(labels.slice(i+1).some(b=>hits(l.b,b.b)))fail('라벨끼리 겹침: '+l.text);
+  for(const a of arrows){
+   if(a.id===l.id)continue;
+   checks++;if(segs(points(a)).some(([p,q])=>extendsInto(p,q,l.b,3)))fail('라벨이 다른 화살표를 가림: '+l.text+' / '+a.id);
+  }
+ }
+ return checks;
+}
+window.stage='idle';window.renderCalls=0;
+export const renderFlow=async(source,config)=>{
+ window.stage='input';
+ if(!Array.isArray(config.main)||!config.main.length)fail('주 경로를 지정해야 합니다');
+ mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);
+ if(!/^flowchart LR\s*\n/.test(source))fail('지원 문법: flowchart LR');
+ const input=source.trimEnd()+'\nclass '+config.main.join(',')+' main';
+ const initial=relayout(input,params), nodes=new Map(initial.els.filter(e=>initial.nodes.has(e.id)).map(e=>[e.id,e]));
+ const width=(id,phrase)=>{
+  const e=nodes.get(id), t=convert([{...e,label:{...e.label,text:phrase}}],{regenerateIds:false}).find(e=>e.type==='text');
+  return !t||t.text.includes('\n')?Infinity:t.width;
+ };
+ const display=new Map();
+ for(const [id,raw] of initial.nodes){
+  const words=raw.trim().split(/\s+/u), text=words.join(' ');
+  if(Number.isFinite(width(id,text))){display.set(id,text);continue;}
+  const options=words.slice(1).map((_,i)=>[words.slice(0,i+1).join(' '),words.slice(i+1).join(' ')]).map(lines=>({lines,w:lines.map(s=>width(id,s))})).filter(x=>x.w.every(Number.isFinite));
+  options.sort((a,b)=>Math.abs(a.w[0]-a.w[1])-Math.abs(b.w[0]-b.w[1]));
+  if(!options.length)fail(id+' 노드가 어절 단위 두 줄에 들어가지 않음: '+raw);
+  display.set(id,options[0].lines.join('\n'));
+ }
+ window.stage='layout';
+ const explicitArrows=Object.entries(config.emphasis?.edges??{});
+ if(explicitArrows.length>1)fail('강조색 화살표는 최대 1개입니다');
+ for(const [edge,col] of explicitArrows){
+  const matches=initial.edges.filter(e=>e.from+'->'+e.to===edge);
+  if(matches.length!==1||!matches[0].label||!['blue','red'].includes(col))fail('문구가 있고 정확히 하나인 화살표에만 강조색을 지정할 수 있습니다: '+edge);
+ }
+ const graph=relayout(input,{...params,emphasis:{nodes:{},edges:{},...config.emphasis},nodeDisplay:display});
+ const scene=convert(graph.els,{regenerateIds:false});
+ const layout=placeBound(scene);
+ const arrows=scene.filter(e=>e.type==='arrow'), byId=new Map(scene.map(e=>[e.id,e]));
+ const boxes=scene.filter(e=>e.type==='rectangle'&&graph.nodes.has(e.id));
+ if(arrows.length!==graph.edges.length||boxes.length!==graph.nodes.size||!boxes.every(b=>b.width===156&&b.height===83))fail('요소 또는 박스 크기가 달라졌습니다');
+ const bound=scene.filter(e=>e.type==='text'&&byId.get(e.containerId)?.type==='arrow');
+ if(bound.length!==graph.edges.filter(e=>e.label).length)fail('라벨 수 차이');
+ for(const [i,e] of graph.edges.entries()){
+  const a=byId.get('edge-'+i);if(a.startBinding?.elementId!==e.from||a.endBinding?.elementId!==e.to)fail('연결 변경: '+i);
+  if(e.label){
+   const t=bound.find(t=>t.containerId===a.id);
+   if(!t||!a.boundElements?.some(k=>k.type==='text'&&k.id===t.id)||normal(t.text)!==normal(e.label)||t.strokeColor!=='#1e1e1e')fail('라벨 연결 오류: '+i);
+  }
+  const p=points(a), pairs=[[p[0],byId.get(e.from)],[p.at(-1),byId.get(e.to)]];
+  for(const [[x,y],b] of pairs){
+   const gap=Math.max(b.x-x,x-b.x-b.width,b.y-y,y-b.y-b.height);
+   if(gap < -0.01||gap > 0.51)fail('끝점이 테두리와 맞지 않음: '+i);
+  }
+  if(boxes.some(b=>b.id!==e.from&&b.id!==e.to&&segs(p).some(([u,v])=>extendsInto(u,v,[b.x+1,b.y+1,b.x+b.width-1,b.y+b.height-1]))))fail('화살표가 박스를 가로지름: '+i);
+ }
+ for(const t of scene.filter(e=>e.type==='text'&&graph.nodes.has(e.containerId))){
+  if(t.text!==display.get(t.containerId)||t.text.split('\n').length>2)fail('노드 라벨 줄바꿈 오류: '+t.containerId);
+ }
+ let crossings=0, overlaps=0;
+ for(let i=0;i<arrows.length;i++)for(let j=i+1;j<arrows.length;j++){const r=relation(points(arrows[i]),points(arrows[j]));crossings+=r.crossing;overlaps+=r.overlap;}
+ let accents=[...boxes,...arrows].filter(e=>e.strokeColor!=='#1e1e1e').length;
+ if(accents/(boxes.length+arrows.length)>.2)fail('강조색 개수 상한 초과');
+ const centeredPorts=checkCenteredPorts(arrows,boxes);
+ if(centeredPorts.offCenter.length)fail('단일 접점 가운데 정렬 실패: '+JSON.stringify(centeredPorts.offCenter));
+ const clearanceChecks=validateLabels(arrows,layout.centers,boxes);
+ window.stage='render';window.renderCalls++;
+ const svg=await exportToSvg({elements:scene,files:{},appState:{viewBackgroundColor:'#ffffff',exportBackground:true},exportPadding:12,skipInliningFonts:true});
+ document.getElementById('c').replaceChildren(svg);
+ const names=new Set(bound.map(t=>t.text));let white=0;
+ for(const txt of svg.querySelectorAll('text')){
+  if(parseFloat(txt.getAttribute('font-size'))!==14||!names.has(txt.textContent))continue;
+  const bb=txt.getBBox(), plate=document.createElementNS('http://www.w3.org/2000/svg','rect');
+  for(const [k,v] of Object.entries({x:bb.x-1,y:bb.y,width:bb.width+2,height:bb.height,fill:'#fff'}))plate.setAttribute(k,v);
+  txt.before(plate);white++;
+ }
+ if(white!==bound.length)fail('렌더링 후 흰 라벨 수 불일치');
+ const report={centeredPorts,nodes:boxes.length,arrows:arrows.length,boundLabels:bound.length,endpointCount:arrows.length*2,crossings,overlaps,clearanceChecks,whiteBackings:white,movedPorts:layout.movedPorts,detours:layout.rerouted,accents,coloredArrows:arrows.filter(a=>a.strokeColor!=='#1e1e1e').length};
+ window.stage='done';
+ return {svg:svg.outerHTML,scene:JSON.stringify({type:'excalidraw',version:2,source:'https://excalidraw.com',elements:scene,appState:{viewBackgroundColor:'#ffffff'},files:{}},null,2),report};
+};

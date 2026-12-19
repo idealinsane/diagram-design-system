@@ -1,0 +1,85 @@
+import {centerSinglePorts} from "./port-centers.mjs";
+import {optimizeRoutes} from "./route-candidates.mjs";
+export function relayout(source, options = {}) {
+ const nodes=new Map(), edges=[];let main=[];
+ for(const line of source.trim().split(/\n/).map(s=>s.trim())) {
+  let m;
+  if (!line || /^flowchart LR$/.test(line)) continue;
+  if(m=line.match(/^(\w+)\["([^"]+)"\]$/)){if(nodes.has(m[1]))throw Error("Duplicate node");nodes.set(m[1],m[2]);}
+  else if(m=line.match(/^(\w+) -->\s*(?:\|([^|]+)\|\s*)?(\w+)$/))edges.push({from:m[1],to:m[3],label:m[2]??""});
+  else if(m=line.match(/^class ([\w,]+) main$/))main=m[1].split(",");
+  else throw Error("Unsupported input: "+line);
+ }
+ if(!main.length||new Set(main).size!==main.length||main.some(x=>!nodes.has(x))||edges.some(e=>!nodes.has(e.from)||!nodes.has(e.to))) throw Error("Invalid graph");
+ const W=156,H=options.mainHeight??52,XH=options.otherHeight??52,S=266, delta=H-52,Y=266+delta, ink="#1e1e1e", gray="#868e96",blue="#1864ab",red="#c92a2a";
+ const pos=new Map(), els=[], mainSet=new Set(main);
+ const tone={blue,red}; const accents=options.emphasis??{nodes:{},edges:{}};
+ let j=0;
+ for(const id of main)pos.set(id,[38+(j++)*S,52]);
+ const off=[...nodes.keys()].filter(id=>!mainSet.has(id));
+ const last=38+(main.length-1)*S+W;
+ const bottomW=Math.max(last-21,off.length*S+28);
+ els.push({type:"rectangle",id:"exception-lane",x:18,y:178+delta,width:bottomW,height:165+XH-52,strokeColor:"#e9ecef",backgroundColor:"#f8f9fa",fillStyle:"solid",roughness:0,strokeWidth:1});
+ els.push({type:"text",id:"exception-title",x:39,y:190+delta,text:"분기 · 대안",fontSize:17,fontFamily:6,strokeColor:"#646c76",roughness:0});
+ let prev=-1;
+ for(const id of off) {
+  const parents=edges.filter(e=>e.to===id&&mainSet.has(e.from));
+  let place=parents.length?Math.min(...parents.map(e=>main.indexOf(e.from))):prev+1;
+  place=Math.max(place,prev+1);prev=place;pos.set(id,[38+place*S,Y]);
+ }
+ for(const [id,label] of nodes) {
+  const [x,y]=pos.get(id), primary=mainSet.has(id);
+  els.push({type:"rectangle",id,x,y,width:W,height:primary?H:XH,strokeColor:tone[accents.nodes[id]]??ink,backgroundColor:"#ffffff",fillStyle:"solid",roughness:0,strokeWidth:accents.nodes[id]?2.5:1.6,label:{text:options.nodeDisplay?.get(id)??label,fontSize:18,fontFamily:6,strokeColor:ink}});
+ }
+ const nports=new Map(), routeY={down:139+delta,up:226+delta,off:362+delta+XH-52,fwd:78,nav:18};
+ function port(id,side,direction=0){
+  const k=id+side, used=nports.get(k)??new Set();
+  const candidates=direction>0?[49,28,0,-28,-49]:direction<0?[-49,-28,0,28,49]:[0,28,-28,49,-49];
+  const offset=candidates.find(v=>!used.has(v));
+  if(offset===undefined)throw Error("Too many ports: "+id+" "+side);
+  used.add(offset);nports.set(k,used);return offset;
+ }
+
+ const routes=[], plans=[];
+ for(const [i,e] of edges.entries()){
+  const [x,y]=pos.get(e.from),[u,v]=pos.get(e.to),fm=mainSet.has(e.from),tm=mainSet.has(e.to);
+  let pts,c=tone[accents.edges[e.from+"->"+e.to]]??ink,candidates=[];
+  if(fm&&tm&&u===x+S)pts=[[x+W,y+H/2],[u,v+H/2]];
+  else if(fm&&tm){const a=x+W/2+port(e.from,"t"),d=u+W/2+port(e.to,"t");pts=[[a,y],[a,routeY.nav],[d,routeY.nav],[d,v]];routeY.nav-=18;}
+  else if(!fm&&!tm&&u===x+S)pts=[[x+W,y+XH/2],[u,v+XH/2]];
+  else if(!fm&&!tm){const a=x+W/2+port(e.from,"b"),d=u+W/2+port(e.to,"b");pts=[[a,y+XH],[a,routeY.off],[d,routeY.off],[d,v+XH]];routeY.off+=22;}
+  else {
+    const a=x+W/2+port(e.from,fm?"b":"t",u-x),d=u+W/2+port(e.to,tm?"b":"t",x-u);
+    const yy=fm?(routeY.down+=16):(routeY.up+=13);
+    const sy=y+(fm?H:0), ty=v+(tm?H:0);
+    pts=[[a,sy],[a,yy],[d,yy],[d,ty]];
+    const slots=[0,-28,28,-49,49], tracks=[0,-18,18,-36,36].map(k=>yy+k).filter(k=>k>Math.min(sy,ty)+13&&k<Math.max(sy,ty)-13);
+    for(const f of slots)for(const t of slots)for(const track of tracks){
+      const s=x+W/2+f,z=u+W/2+t;
+      candidates.push([[s,sy],[s,track],[z,track],[z,ty]]);
+    }
+  }
+  plans.push({...e,id:"edge-"+i,i,c,x,u,fm,tm,initial:pts,candidates:[pts,...candidates]});
+ }
+ const obstacles=els.filter(e=>e.type==="rectangle"&&e.id!=="exception-lane");
+ const routed=optimizeRoutes(centerSinglePorts(plans,obstacles),obstacles);
+ for(const e of routed){
+  const {i,id,c,x,u,fm,tm,pts}=e,[ox,oy]=pts[0];
+  els.push({type:"arrow",id,x:ox,y:oy,points:pts.map(([a,d])=>[a-ox,d-oy]),strokeColor:c,roughness:0,strokeWidth:1.7,endArrowhead:"arrow",start:{id:e.from},end:{id:e.to},...(e.label&&options.boundLabels?{label:{text:e.label,fontSize:14,fontFamily:6,strokeColor:ink}}:{})});
+  if(e.label&&!options.boundLabels){
+    let best=null;
+    for(let k=1;k<pts.length;k++){const a=pts[k-1],d=pts[k];const dist=Math.abs(d[0]-a[0]);if(dist>0&&(!best||dist>best.dist))best={dist,x:(a[0]+d[0])/2,y:a[1]};}
+    const tw=[...e.label].reduce((n,c)=>n+(c===' '?5:14),0);
+    const goesUp=pts.at(-1)[1]<oy;
+    let lx=best?best.x-tw/2:(goesUp?ox-tw-8:ox+8),ly=best?best.y-20:(oy+pts.at(-1)[1])/2-15;
+    if(fm!==tm&&x===u){
+      const xx=pts.map(p=>p[0]);
+      lx=goesUp?Math.max(...xx)+10:Math.min(...xx)-tw-10;
+      ly=(oy+pts.at(-1)[1])/2-13;
+    }
+    els.push({type:"text",id:"label-"+i,x:lx,y:ly,text:e.label,fontSize:14,fontFamily:6,strokeColor:ink,roughness:0});
+  }
+  routes.push({from:e.from,to:e.to,label:e.label,id,pts,trial:e.trial});
+ }
+ return {els,nodes,edges,routes};
+}
