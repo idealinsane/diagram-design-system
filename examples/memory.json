@@ -1,0 +1,12 @@
+{
+  "target": "Job",
+  "abi": {
+    "size": 16,
+    "align": 8,
+    "fields": [
+      {"name":"id", "off":0, "size":4},
+      {"name":"state", "off":4, "size":1},
+      {"name":"buf", "off":8, "size":8}
+    ]
+  }
+}

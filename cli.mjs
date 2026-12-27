@@ -5,12 +5,15 @@ import {existsSync} from 'node:fs';
 import {chromium} from 'playwright-core';
 import {build} from 'esbuild';
 
-const entries={flow:['flow.js','renderFlow'],sequence:['sequence-renderer.js','renderSequence'],hierarchy:['hierarchy.js','renderHierarchy']};
+const entries={
+ flow:['flow.js','renderFlow'],sequence:['sequence-renderer.js','renderSequence'],hierarchy:['hierarchy.js','renderHierarchy'],
+ structure:['structure.js','renderStructure'],timeline:['timeline.js','renderTimeline'],memory:['memory.js','renderMemory']
+};
 async function main(){
  const [mode,input,configuration,output,flag,svgPath,...extra]=process.argv.slice(2);
  if(!Object.hasOwn(entries,mode??'')||!input||!configuration||!output||extra.length||
     (flag&&flag!=='--svg')||Boolean(flag)!==Boolean(svgPath)||!output.endsWith('.excalidraw')||
-    (svgPath&&!svgPath.endsWith('.svg')))throw Error('Usage: node cli.mjs <flow|sequence|hierarchy> <input.mmd> <config.json> <output.excalidraw> [--svg <output.svg>]');
+    (svgPath&&!svgPath.endsWith('.svg')))throw Error('Usage: node cli.mjs <'+Object.keys(entries).join('|')+'> <input.mmd> <config.json> <output.excalidraw> [--svg <output.svg>]');
  const filenames=[input,configuration,output,...(svgPath?[svgPath]:[])].map(x=>resolve(x));
  if(new Set(filenames).size!==filenames.length)throw Error('Input and output paths must be different.');
  const [source,config]=await Promise.all([readFile(input,'utf8'),readFile(configuration,'utf8').then(JSON.parse)]);

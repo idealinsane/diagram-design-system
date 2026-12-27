@@ -1,0 +1,6 @@
+{
+  "names": {"Job":"job", "Buffer":"input", "Bytes":"bytes"},
+  "values": {"Job":{"id":7, "state":1}, "Buffer":{"size":4}},
+  "arrays": {"Bytes":{"type":"uint8_t", "values":["0x41", "0x42", "0x43", "0x44"]}},
+  "sizes": {"Job":16, "Buffer":16, "Bytes":4}
+}

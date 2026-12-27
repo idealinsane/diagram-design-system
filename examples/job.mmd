@@ -1,0 +1,14 @@
+classDiagram
+direction LR
+class Job {
+    uint32_t id
+    uint8_t state
+    Buffer* buf
+}
+class Buffer {
+    uint32_t size
+    uint8_t* data
+}
+class Bytes
+Job --> Buffer : buf
+Buffer --> Bytes : data

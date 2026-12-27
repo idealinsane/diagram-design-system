@@ -1,0 +1,7 @@
+{
+  "unit": "ms",
+  "step": 2,
+  "labels": ["작업 #7", "작업 #8"],
+  "focus": "처리",
+  "overlap": true
+}
