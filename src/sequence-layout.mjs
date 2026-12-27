@@ -14,13 +14,15 @@ export function sequenceLayout(actors,config){
   }
   return {messages,order};
  }
- // A protocol, a name or a request direction alone does not establish ownership.
- const attackers=[],victims=[];
+ // Map iteration keeps both group order and member order stable. Only the
+ // comparison key is normalized; the original labels stay on the diagram.
+ const byGroup=new Map();
  for(const [id,label] of actors){
-  const tag=label.match(/^\[\s*(공격자|피해자|attacker|victim)\s*\]/i)?.[1].toLowerCase();
+  const tag=label.match(/^\[([^\[\]]+)\]/u)?.[1].trim();
   if(!tag)return {messages,order:ids};
-  if(tag==='공격자'||tag==='attacker')attackers.push(id);
-  else victims.push(id);
+  const key=tag.normalize('NFC').toLowerCase();
+  if(!byGroup.has(key))byGroup.set(key,[]);
+  byGroup.get(key).push(id);
  }
- return {messages,order:[...attackers,...victims]};
+ return {messages,order:[...byGroup.values()].flat()};
 }

@@ -77,3 +77,16 @@ end`;
   assert.ok(svg.includes(m.text));
  }
 });
+
+test('arbitrary group names form contiguous columns in both exports',()=>{
+ const aliases={A:'[북] 앱',B:'[QA] API',C:'[서] 앱',D:'[북] 웹',E:'[서] 웹',F:'[qa] DB'};
+ const source=['sequenceDiagram',...Object.entries(aliases).map(([id,name])=>`participant ${id} as ${name}`),
+  'C->>A: 요청','A-->>C: 응답'].join('\n');
+ const messages=[{from:'C',to:'A',text:'요청',role:'request'},{from:'A',to:'C',text:'응답',role:'response'}];
+ const {elements,svg}=render(source,messages);
+ const order=['A','D','B','F','C','E'];
+ const lines=elements.filter(e=>e.id.startsWith('lifeline-')).sort((a,b)=>a.x-b.x);
+ assert.deepEqual(lines.map(e=>e.id),order.map(id=>'lifeline-'+id));
+ const labels=[...svg.matchAll(/<text [^>]*>([^<]+)<\/text>/g)].map(m=>m[1]);
+ assert.deepEqual(labels.slice(0,order.length),order.map(id=>aliases[id]));
+});

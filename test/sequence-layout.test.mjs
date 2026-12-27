@@ -2,23 +2,42 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sequenceLayout} from '../src/sequence-layout.mjs';
 
-const actors=new Map([['W','[피해자] Web'],['C','[공격자] Client'],['J','[Victim] JVM'],['L','[ATTACKER] LDAP']]);
+const actors=new Map([['W','[서비스] API'],['C','[고객사] 앱'],['J','[서비스] 큐'],['L','[고객사] 웹']]);
 const messages=[{from:'C',to:'W',role:'request',text:'hello'}];
 const input=[...actors.keys()];
 
-test('fully tagged participants form stable owner groups, regardless of the first sender',()=>{
+test('group order and member order follow declarations, not the first message',()=>{
  const original=[...actors];
  for(const cfg of [messages,{messages}]){
   const layout=sequenceLayout(actors,cfg);
-  assert.deepEqual(layout.order,['C','L','W','J']);
+  assert.deepEqual(layout.order,['W','J','C','L']);
   assert.equal(layout.messages,messages);
  }
  assert.deepEqual([...actors],original);
- assert.deepEqual(sequenceLayout(new Map([['L','[공격자] L'],['C','[공격자] C']]),messages).order,['L','C']);
 });
 
-test('unknown, partial and unrelated tags do not imply ownership',()=>{
- for(const label of ['LDAP','[내부] LDAP','LDAP [공격자]','[attacker proxy] LDAP']){
+test('any number of groups, including singleton and numeric tags, keep insertion order',()=>{
+ const tagged=new Map([['A','[20] x'],['B','[3] y'],['C','[Team Z] api'],
+  ['D','[3] z'],['E','[20] t'],['F','[__proto__] a'],['G','[team z] db']]);
+ assert.deepEqual(sequenceLayout(tagged,[]).order,['A','E','B','D','C','G','F']);
+});
+
+test('compare normalized keys, without changing display text or translating names',()=>{
+ const labels=['[ Café ] A','[연구 팀] B','[CAFE\u0301] C','[Research] D','[연구 팀] E'];
+ const tagged=new Map(labels.map((label,i)=>[String(i),label]));
+ assert.deepEqual(sequenceLayout(tagged,[]).order,['0','2','1','4','3']);
+ assert.deepEqual([...tagged.values()],labels);
+});
+
+test('no built-in priority; renaming the groups cannot change placement',()=>{
+ for(const [a,b] of [['피해자','공격자'],['west','east'],['R&D','현장 2']]){
+  const tagged=new Map([['A',`[${a}] A`],['B',`[${b}] B`],['C',`[${a}] C`]]);
+  assert.deepEqual(sequenceLayout(tagged,[]).order,['A','C','B']);
+ }
+});
+
+test('one missing, empty or malformed prefix leaves all columns in source order',()=>{
+ for(const label of ['웹','웹 [고객사]','[] 웹','[  ] 웹','[고객사 웹','[[팀]] 웹']){
   const mixed=new Map(actors).set('L',label);
   assert.deepEqual(sequenceLayout(mixed,messages).order,input);
  }
