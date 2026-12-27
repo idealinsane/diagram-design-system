@@ -1,13 +1,16 @@
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as cvt, exportToSvg} from '@excalidraw/excalidraw';
 import {parseSequence} from './sequence.js';
+import {sequenceLayout} from './sequence-layout.mjs';
 import {checkMessageRoles} from './message-role-check.mjs';
 const K='#1e1e1e',gray='#adb5bd', border='#a5adb6', X=144,S=295;
 const text=(id,x,y,label,size=17)=>({id,type:'text',x,y,text:label,fontFamily:6,fontSize:size,strokeColor:K,roughness:0});
 const horizontal=(id,x,y,length,color=border,dashed=true)=>({id,type:'line',x,y,points:[[0,0],[length,0]],strokeColor:color,strokeStyle:dashed?'dashed':'solid',strokeWidth:1,roughness:0});
-export const renderSequence=async(source,roles)=>{
+export const renderSequence=async(source,config)=>{
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);
- const data=parseSequence(source), roleChecks=checkMessageRoles(data.events,roles), positions=new Map([...data.actors.keys()].map((k,i)=>[k,X+i*S]));
+ const data=parseSequence(source);
+ const {messages:roles,order}=sequenceLayout(data.actors,config);
+ const roleChecks=checkMessageRoles(data.events,roles), positions=new Map(order.map((k,i)=>[k,X+i*S]));
  let y=102;
  const marks=data.events.map(e=>{const now=y;y+=e.type==='msg'?48:e.type==='end'?24:35;return now;});
  const skeleton=[];
@@ -20,8 +23,8 @@ export const renderSequence=async(source,roles)=>{
   for(let n=b.start;n<b.end;n++)frames.set(n,frame);
   skeleton.push({type:'rectangle',...frame});
  }
- for(const [id,label] of data.actors){
-  const x=positions.get(id);
+ for(const id of order){
+  const x=positions.get(id),label=data.actors.get(id);
   skeleton.push({type:'line',id:'lifeline-'+id,x,y:57,points:[[0,0],[0,y-74]],strokeColor:'#727b85',strokeStyle:'solid',strokeWidth:1.35,roughness:0});
   skeleton.push({type:'rectangle',id:'actor-'+id,x:x-72,y:12,width:144,height:45,strokeColor:K,backgroundColor:'#ffffff',fillStyle:'solid',strokeWidth:1.8,roughness:0,label:{text:label,fontFamily:6,fontSize:19,strokeColor:K}});
  }
