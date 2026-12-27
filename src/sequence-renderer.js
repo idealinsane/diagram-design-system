@@ -38,8 +38,9 @@ export const renderSequence=async(source,roles)=>{
   }else if(e.type==='msg'){
    const ax=positions.get(e.from),bx=positions.get(e.to),sign=Math.sign(bx-ax);
    const x=ax+sign*2,end=bx-sign*3, middle=(ax+bx)/2;
-   // If the midpoint lands on another lifeline, choose the nearest lane center instead.
-   const cx=Math.abs(bx-ax)>S?middle+sign*S/2:middle;
+   // Only an even number of gaps puts the midpoint on a lifeline.
+   const gaps=Math.abs(bx-ax)/S;
+   const cx=gaps%2===0?middle+sign*S/2:middle;
    const id='message-'+i;
    messages.push({...e,id,x,end,cx,y:marks[i]});
    skeleton.push({id,type:'arrow',x,y:marks[i],points:[[0,0],[cx-x,0],[end-x,0]],strokeColor:K,strokeStyle:e.dashed?'dashed':'solid',strokeWidth:1.8,roughness:0,endArrowhead:'arrow',label:{text:e.text,fontSize:17,fontFamily:6,strokeColor:K}});
