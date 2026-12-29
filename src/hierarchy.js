@@ -44,7 +44,7 @@ function tree(g,positions,seen,depth){
  return {g,bbox:b,kids,depth,max};
 }
 function draw(t){if(!t.g)return;const {id,title}=t.g,[x,y,r,b]=t.bbox;
- rect('group-'+id,x,y,r-x,b-y,{color:t.depth===1?'#c5cfdc':'#d5dce5',fill:t.depth===1?'#f1f5fa':t.depth===2?'#fbfcfe':'#f1f3f5'});
+ rect('group-'+id,x,y,r-x,b-y,{color:t.depth===1?'#cfcfcf':'#dcdcdc',fill:t.depth===1?'#f5f5f5':t.depth===2?'#fcfcfc':'#f3f3f3'});
  text('title-'+id,x+8,y+4,title,t.depth===1?21:16,I);headings.push('title-'+id);
  t.kids.forEach(draw);
 }
@@ -61,7 +61,7 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
  const ow=238,gap=58;
  for(const [i,g] of phases.entries()){
    const x=44+i*(ow+gap);
-   rect('overview-'+g.id,x,56,ow,55,{label:`0${i+1}  ${g.name}`,color:'#bac6d4',fill:'#f1f5fa'});
+   rect('overview-'+g.id,x,56,ow,55,{label:`0${i+1}  ${g.name}`,color:'#c6c6c6',fill:'#f5f5f5'});
    if(i)arrow('overview-arrow-'+i,[[x-gap+6,83.5],[x-6,83.5]]);
  }
  let top=158,maxDepth=0, local=0;
@@ -109,7 +109,7 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
    insist(n.width===W&&n.height===H&&t.text===labelBy.get(n.id)&&t.text.split('\n').length<=2,'Box size or wrapping '+n.id);
  }
  for(const e of expected){
-   const a=by.get(e.id);insist(a.startBinding?.elementId===e.a&&a.endBinding?.elementId===e.b,'Binding '+e.id);
+   const a=by.get(e.id);insist(a.startBinding?.elementId===e.a&&a.endBinding?.elementId===e.b&&!a.startArrowhead&&a.endArrowhead==='arrow','Binding or direction '+e.id);
    if(e.label)insist(labels.some(t=>t.containerId===e.id&&t.text===e.label&&t.strokeColor===I&&a.boundElements?.some(x=>x.id===t.id)),'Native label '+e.id);
    for(const n of [...boxes.filter(n=>n.id!==e.a&&n.id!==e.b),...headers])insist(!segs(points(a)).some(([p,q])=>hit(bounds(p,q),box(n))),'Arrow collides with '+n.id+' / '+key(e.a,e.b)+JSON.stringify([box(n),points(a)]));
  }

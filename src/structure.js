@@ -1,4 +1,4 @@
-import {renderData,row,blue,paper} from './data-canvas.js';
+import {renderData,row,shade,paper} from './data-canvas.js';
 import {check,isObject,single,positive,parseClasses,own} from './data-source.mjs';
 import {tidy} from './route-candidates.mjs';
 
@@ -84,7 +84,7 @@ function layout(source,config,{top,heading,measure,rect,text,arrow}){
   const group='object-'+id;
   if(caption)text('size-'+id,caption,x+3,y0-18,group,{align:'left',limit:a+b-3});
   for(const [i,r] of rows.entries()){
-   const y=y0+i*row,fill=i?paper:blue,groups=['row-'+r.key,group];
+   const y=y0+i*row,fill=i?paper:shade,groups=['row-'+r.key,group];
    r.left=rect(r.key+'-left',x,y,a,fill,groups);
    r.right=rect(r.key+'-right',x+a,y,b,fill,groups);
    text(r.key+'-desc',r.desc,x+10,y+row/2,groups,{size:i?13:16,align:'left',limit:a-12});

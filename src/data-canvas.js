@@ -3,7 +3,7 @@ import {convertToExcalidrawElements,exportToSvg} from '@excalidraw/excalidraw';
 import comic from '../node_modules/@excalidraw/excalidraw/dist/prod/fonts/ComicShanns/ComicShanns-Regular-279a7b317d12eb88de06167bd672b4b4.woff2';
 import {check,isObject,single} from './data-source.mjs';
 
-export const row=44, blue='#e7f5ff', paper='#ffffff', rule='#475569';
+export const row=44, blue='#e7f5ff', shade='#f0f0f0', paper='#ffffff', rule='#555555';
 const ink='#1e1e1e';
 const mono='Comic Shanns,Menlo,Consolas,monospace',sans='Nunito,Helvetica,Arial,sans-serif';
 

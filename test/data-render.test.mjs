@@ -29,8 +29,12 @@ function render(mode,source=read(mode==='timeline'?'work.mmd':'job.mmd'),config=
    assert.ok(!e.roundness);
    if(e.type==='rectangle'){
     assert.equal(e.height,44);
-    assert.equal(e.strokeColor,'#475569');
-    assert.ok(['#e7f5ff','#ffffff'].includes(e.backgroundColor));
+    assert.equal(e.strokeColor,'#555555');
+    const focused=mode==='timeline'&&config.focus&&e.id.startsWith('event-')&&
+     byId.get(e.id.replace(/^event-/,'label-')).text.startsWith(config.focus+' ');
+    const shaded=(mode==='structure'&&e.id.startsWith('header-'))||
+     (mode==='memory'&&e.id.startsWith('field-')&&e.strokeStyle!=='dashed');
+    assert.equal(e.backgroundColor,focused?'#e7f5ff':shaded?'#f0f0f0':'#ffffff',e.id);
    }
   }
   return {get:id=>byId.get(id),elements,labels};

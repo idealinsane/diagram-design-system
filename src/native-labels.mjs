@@ -19,10 +19,11 @@ function centered(p,j,t){
  while(right.length<left.length)add(right,false);
  return {at,p:[...left,at,...right]};
 }
-export function placeBound(elements){
+export function placeBound(elements,{preferHorizontal=false,obstacles=[]}={}){
  const arrows=new Map(elements.filter(x=>x.type==='arrow').map(e=>[e.id,{e,p:abs(e)}]));
  const boxes=elements.filter(e=>e.type==='rectangle'&&e.id!=='exception-lane').map(e=>({id:e.id,b:rect(e.x,e.y,e.width,e.height,3)}));
  const labels=elements.filter(x=>x.type==='text'&&arrows.has(x.containerId)).sort((a,b)=>b.width-a.width||a.containerId.localeCompare(b.containerId,'en'));
+ for(const e of obstacles)boxes.push({id:e.id,b:rect(e.x,e.y,e.width,e.height,3)});
  const movedPorts=[],paired=new Set();
  const labelBy=new Map(labels.map(x=>[x.containerId,x]));
  for(const [id,a] of arrows){
@@ -78,11 +79,14 @@ export function placeBound(elements){
      if(other.some(x=>segs(x.p).some(s=>hit(b,segBox(s,3)))))continue;
      const endpoint=cand.p.at(-1), predecessor=cand.p.at(-2), len=Math.hypot(predecessor[0]-endpoint[0],predecessor[1]-endpoint[1])||1;
      if(hit(b,segBox([endpoint,along(endpoint,predecessor,Math.min(1,12/len))],5)))continue;
-     hits.push({b,p,at,cost:(cand.shift?100+Math.abs(cand.shift):0)+Math.abs(j-(ss.length-1)/2)*9+Math.abs(q-.5)*15,shift:cand.shift});
+     // A label wider than a horizontal run must not obscure its elbow.
+     const horizontal=u[1]===v[1];
+     if(preferHorizontal&&ss.length>1&&horizontal&&(b[0]<Math.min(u[0],v[0])+3||b[2]>Math.max(u[0],v[0])-3))continue;
+     hits.push({b,p,at,rank:preferHorizontal&&!horizontal?1:0,cost:(cand.shift?100+Math.abs(cand.shift):0)+Math.abs(j-(ss.length-1)/2)*9+Math.abs(q-.5)*15,shift:cand.shift});
     }
    }
   }
-  hits.sort((x,y)=>x.cost-y.cost);
+  hits.sort((x,y)=>x.rank-y.rank||x.cost-y.cost);
   if(!hits.length)throw Error('읽을 공간이 없는 화살표 라벨: '+t.containerId+' '+t.text);
   const q=hits[0];a.p=q.p;
   t.x=q.at[0]-t.width/2;t.y=q.at[1]-t.height/2;
@@ -93,4 +97,32 @@ export function placeBound(elements){
   if(q.shift)rerouted.push({id:t.containerId,offset:q.shift});
  }
  return {checked:labels.length,rerouted,movedPorts,centers:placed};
+}
+
+// Measure fallback fonts on a temporary copy, never stretch the exported text.
+// The SVG must already be attached so getBBox() uses real browser metrics.
+export function addLabelBackings(svg, labels, fontSize, padY=0){
+ const names=new Set(labels.map(l=>l.text));
+ let count=0;
+ for(const text of svg.querySelectorAll('text')){
+  if(parseFloat(text.getAttribute('font-size'))!==fontSize||!names.has(text.textContent))continue;
+  const b=text.getBBox();
+  let right=b.x+b.width;
+  if(text.getAttribute('text-anchor')==='start'){
+   const probe=text.cloneNode(true);
+   text.after(probe);
+   try{
+    for(const font of ['sans-serif','system-ui','Arial','Helvetica Neue']){
+     probe.setAttribute('font-family',font);
+     const alt=probe.getBBox();
+     right=Math.max(right,alt.x+alt.width);
+    }
+   }finally{probe.remove();}
+  }
+  const plate=document.createElementNS('http://www.w3.org/2000/svg','rect');
+  const attrs={x:b.x-2,y:b.y-padY,width:right-b.x+4,height:b.height+2*padY,fill:'#fff'};
+  for(const [k,v] of Object.entries(attrs))plate.setAttribute(k,v);
+  text.before(plate);count++;
+ }
+ return count;
 }

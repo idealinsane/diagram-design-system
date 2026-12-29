@@ -3,33 +3,59 @@ Mermaid 원본과 배치 설정을 읽어 편집 가능한 Excalidraw 파일로 
 
 ```sh
 npm ci
-node cli.mjs <flow|sequence|hierarchy|structure|timeline|memory> <input.mmd> <config.json> <output.excalidraw>
+node cli.mjs <flow|sequence|hierarchy|topology|structure|timeline|memory> <input.mmd> <config.json> <output.excalidraw>
 ```
 
-Chrome이 기본 위치에 없으면 `CHROME_PATH`를 지정하거나 `npx playwright-core install chromium`으로 브라우저를 설치한다. `--svg <output.svg>`을 붙이면 SVG도 저장한다. 기존 결과는 덮어쓰지 않는다.
+Chrome이 기본 위치에 없으면 `CHROME_PATH`를 지정하거나 `npx playwright-core install chromium`으로 브라우저를 설치한다. `--svg <output.svg>`로 원본 SVG를, `--png <output.png>`로 같은 SVG의 3배 크기 PNG를 저장할 수 있다. 저장할 상위 폴더는 미리 만들고 출력 파일과 레이어 폴더에는 새 경로를 사용한다. 기존 결과는 덮어쓰지 않는다.
 
 | 모드 | 지원하는 원본 | 설정 JSON |
 | --- | --- | --- |
 | `flow` | `flowchart LR`, 별도 선언한 사각 노드, 직선 화살표와 선택적 연결 라벨 | `main`: 주 흐름의 노드 ID 배열. 선택 사항 `emphasis`: `nodes`, `edges` 색상 사전. 색은 `blue` 또는 `red`, 엣지 키는 `from->to`. |
 | `sequence` | `sequenceDiagram`, 별칭을 지정한 참여자, `->>`·`-->>`, 중첩되지 않은 `alt/else/end` | 메시지 순서의 배열 또는 아래의 `messages`·`participant_groups` 객체. 각 메시지는 `from`, `to`, `text`, `role`을 지정. `request`·`handoff`는 실선, `response`·`notice`는 점선. |
 | `hierarchy` | `flowchart LR`, 각 큰 단계에 주 경로와 분기 하나, 순차 연결 | `phases`: `id`, `name`, `nodes` 객체 배열. `main_path`: 주 흐름 노드 ID 배열. `hierarchy`: 단계 ID별 하위 트리. 각 항목은 노드 ID 또는 `id`, `title`, `items` 그룹이다. |
+| `topology` | `flowchart LR`, 주체·자산과 방향이 있거나 없는 연결 | `columns`에 열과 행을 지정한다. 선택: 경계 `split`·`barrier`, 주석과 순서 `layers`. |
 | `structure` | `classDiagram`, 필드와 포인터 참조 | 선택: `names`, `types`, `values`, `arrays`, `sizes`. |
 | `timeline` | `gantt`, 섹션별 정수 시작·종료 시각 | 선택: `unit`, `origin`, `step`, `labels`, `focus`, `overlap`. |
 | `memory` | `classDiagram`, 한 객체의 필드 | `target`(클래스가 여러 개일 때), `abi.size`, `abi.fields`. |
 
-하위 그룹은 필요한 곳에만 지정한다. 계층형 모드에서 원본이 조건 없는 끝→다음 시작 연결을 명시할 때만 영역 사이 중복 표기를 생략한다. 화살표 라벨은 편집 파일에서 화살표에 붙으며, 흰 배경 처리는 순서도 SVG 내보내기에만 적용된다. 모든 Mermaid 문법을 지원하지는 않는다.
+하위 그룹은 필요한 곳에만 지정한다. 계층형 모드에서 원본이 조건 없는 끝→다음 시작 연결을 명시할 때만 영역 사이 중복 표기를 생략한다. 화살표 라벨은 편집 파일에서 화살표에 붙으며, 라벨 뒤의 흰 배경은 SVG 내보내기 단계에서 처리한다. 모든 Mermaid 문법을 지원하지는 않는다.
 
 ## 유형과 표기 선택
 
-먼저 독자가 그림에서 무엇을 읽어야 하는지 결정한다. CLI는 주제나 Mermaid 문법만 보고 모드를 자동으로 선택하지 않는다. 절차와 분기는 `flow`, 주체 간 메시지 순서는 `sequence`, 단계 안의 하위 그룹과 경로는 `hierarchy`를 쓴다. **어느 필드가 무엇을 가리키는지**는 `structure`, **언제 얼마나 겹치는지**는 `timeline`, **어느 바이트를 차지하는지**는 `memory`로 표현한다. 같은 원본도 질문에 따라 다르게 배치한다.
+먼저 독자가 그림에서 무엇을 읽어야 하는지 결정한다. CLI는 주제나 Mermaid 문법만 보고 모드를 자동으로 선택하지 않는다. 시나리오의 주체·자산·경계와 연결은 `topology`, 절차와 분기는 `flow`, 주체 간 메시지 순서는 `sequence`, 단계 안의 하위 그룹과 경로는 `hierarchy`를 쓴다. **어느 필드가 무엇을 가리키는지**는 `structure`, **언제 얼마나 겹치는지**는 `timeline`, **어느 바이트를 차지하는지**는 `memory`로 표현한다. 같은 원본도 질문에 따라 다르게 배치한다.
 
-그림을 읽는 데 필요한 이름, 연결, 눈금, 단위만 남긴다. 주변에 이미 있는 제목, 전체 크기의 반복, 플랫폼과 정렬 조건, 예시라는 설명을 빈 공간에 채우지 않는다. 설명이 필요하면 우선 본문에 둔다. 새 세 모드에서는 JSON의 `title`(왼쪽)과 `note`(오른쪽)를 각각 명시할 때만 표시한다. 둘 다 생략하면 제목 행도 없다. 단독 그림의 식별이나 환경별 비교에 필요한 경우에만 사용한다. 예: `"title":"struct Job"`. 다이어그램 입력은 한 줄 라벨을 사용한다.
+그림을 읽는 데 필요한 이름, 연결, 눈금, 단위만 남긴다. 주변에 이미 있는 제목, 전체 크기의 반복, 플랫폼과 정렬 조건, 예시라는 설명을 빈 공간에 채우지 않는다. 설명이 필요하면 우선 본문에 둔다. `structure`·`timeline`·`memory`에서는 JSON의 `title`(왼쪽)과 `note`(오른쪽)를 각각 명시할 때만 표시한다. 둘 다 생략하면 제목 행도 없다. 단독 그림의 식별이나 환경별 비교에 필요한 경우에만 사용한다. 예: `"title":"struct Job"`. 노드 이름은 한 줄로 입력한다. 토폴로지의 긴 주석은 변환기가 글자 폭을 측정해 줄을 나눈다.
 
 ```sh
 node cli.mjs structure examples/job.mmd examples/structure.json structure.excalidraw --svg structure.svg
 node cli.mjs timeline examples/work.mmd examples/timeline.json timeline.excalidraw --svg timeline.svg
 node cli.mjs memory examples/job.mmd examples/memory.json memory.excalidraw --svg memory.svg
 ```
+
+### 토폴로지와 자동 배치 (`topology`)
+
+**색은 강조를 지정한 곳에만 쓴다.** 기본 도형, 아이콘, 경계, 번호, 화살표는 무채색이다. `flow`의 `emphasis`, `timeline`의 `focus`, `topology`의 `:::focus` 또는 `layers.emphasis`로 읽는 사람이 주목할 대상을 명시한다. 레이어나 구역을 구분하려고 자동으로 색을 넣지 않는다.
+
+**방향은 배치가 아니라 입력을 따른다.** 방향이 확인된 연결은 문구가 없어도 `A --> B`, 단순 관계는 `A --- B`로 쓴다. `A -->|신청| B`처럼 라벨을 붙일 수 있다. 화살표 방향과 실선·점선은 별개다. 주석 지시선이나 사건 순서로 새 연결을 만들지 않는다.
+
+```sh
+node cli.mjs topology examples/topology.mmd examples/topology.json topology.excalidraw --svg topology.svg
+node cli.mjs topology examples/topology-layers.mmd examples/topology-layers.json library.excalidraw --svg library.svg --png library.png --layers library-layers
+```
+
+**기본 구성.** [노드와 연결](examples/topology.mmd)은 `flowchart LR` 아래에 `A["이름"]` 형식의 선언과 연결을 한 줄에 하나씩 적는다. [배치 설정](examples/topology.json)의 `columns`에 왼쪽부터 각 노드를 한 번씩 넣는다. `["A"]`는 한 열의 가운데, `["B","C"]`는 위아래, `[null,"D"]`는 아래 칸만 사용한다. 연결은 이웃한 열 사이에서만 지원한다. 배치를 맞추기 위해 없는 장비를 추가하지 않는다.
+
+- 일반 노드는 상자다. 아이콘은 `:::icon_operator`, `:::icon_workstation`, `:::icon_server`, `:::icon_mail`, `:::icon_internet`으로 명시한다. `class A,B icon_server`처럼 여러 노드에 한 번에 지정할 수도 있다. `:::focus`는 의도적으로 강조할 상자에만 쓴다.
+- `split`은 같은 열의 상하 행을 나누고, `barrier`는 지정한 노드 앞에 세로 경계를 둔다. 바로 다음 열의 한 행에만 경계가 필요하면 `row`를 `upper` 또는 `lower`로 지정한다. `dashed`는 점선으로 표시할 연결의 0부터 시작하는 인덱스 배열이다.
+
+**주석과 순서.** [도서관 예약 예제](examples/topology-layers.mmd)의 [설정](examples/topology-layers.json)은 포털 한 곳에 주석 두 개를 단다. 사건·기능·영향은 자산으로 만들지 않고 `layers` 안에 넣는다. 좌표를 지정하지 않아도 변환기가 같은 자산을 가리키는 지점을 나눠 잡고 글자 폭과 장애물을 고려해 배치한다.
+
+- `annotations`: 주석 1~40개. 각 항목의 `id`는 고유한 주석 ID, `anchor`는 실제 노드 ID, `heading`은 제목이다. 설명 `detail`은 선택 사항이다.
+- `order`: 순서가 확인된 경우에만 모든 주석 ID를 시간순으로 한 번씩 넣는다. 번호와 화살표는 이 순서를 따른다. 생략하면 순서 레이어도 없다.
+- `directionalLeaders`: 주석에서 자산을 향하는 화살촉이 필요한 주석 ID만 넣는다. 나머지 지시선은 점으로 끝난다.
+- `emphasis`: 예를 들어 `{"heading":"verify"}`는 해당 제목만 진한 빨강(`#9d0924`)으로 표시한다. 필요하면 `color`에 `#RRGGBB`를 지정한다.
+
+기본 결과는 모든 활성 레이어를 겹친 정적 그림과 편집 가능한 장면이다. `--layers <새 폴더>`는 `topology`에서 `layers.annotations`와 `--svg`를 함께 쓸 때만 사용한다. 같은 좌표와 크기의 투명한 `topology.svg`, `annotations.svg`, 선택적 `order.svg`가 추가된다. `--png`를 지정하면 각각의 PNG도 만든다. 따로 자르지 않고 순서대로 겹치면 합성본과 같은 위치에 놓인다.
 
 ### 자료구조 관계도 (`structure`)
 

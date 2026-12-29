@@ -60,7 +60,7 @@ export const renderFlow=async(source,config)=>{
  const bound=scene.filter(e=>e.type==='text'&&byId.get(e.containerId)?.type==='arrow');
  if(bound.length!==graph.edges.filter(e=>e.label).length)fail('라벨 수 차이');
  for(const [i,e] of graph.edges.entries()){
-  const a=byId.get('edge-'+i);if(a.startBinding?.elementId!==e.from||a.endBinding?.elementId!==e.to)fail('연결 변경: '+i);
+  const a=byId.get('edge-'+i);if(a.startBinding?.elementId!==e.from||a.endBinding?.elementId!==e.to||a.startArrowhead||a.endArrowhead!=='arrow')fail('연결 또는 방향 변경: '+i);
   if(e.label){
    const t=bound.find(t=>t.containerId===a.id);
    if(!t||!a.boundElements?.some(k=>k.type==='text'&&k.id===t.id)||normal(t.text)!==normal(e.label)||t.strokeColor!=='#1e1e1e')fail('라벨 연결 오류: '+i);

@@ -11,7 +11,7 @@ export function relayout(source, options = {}) {
   else throw Error("Unsupported input: "+line);
  }
  if(!main.length||new Set(main).size!==main.length||main.some(x=>!nodes.has(x))||edges.some(e=>!nodes.has(e.from)||!nodes.has(e.to))) throw Error("Invalid graph");
- const W=156,H=options.mainHeight??52,XH=options.otherHeight??52,S=266, delta=H-52,Y=266+delta, ink="#1e1e1e", gray="#868e96",blue="#1864ab",red="#c92a2a";
+ const W=156,H=options.mainHeight??52,XH=options.otherHeight??52,S=266, delta=H-52,Y=266+delta, ink="#1e1e1e", gray="#8e8e8e",blue="#1864ab",red="#c92a2a";
  const pos=new Map(), els=[], mainSet=new Set(main);
  const tone={blue,red}; const accents=options.emphasis??{nodes:{},edges:{}};
  let j=0;
@@ -19,8 +19,8 @@ export function relayout(source, options = {}) {
  const off=[...nodes.keys()].filter(id=>!mainSet.has(id));
  const last=38+(main.length-1)*S+W;
  const bottomW=Math.max(last-21,off.length*S+28);
- els.push({type:"rectangle",id:"exception-lane",x:18,y:178+delta,width:bottomW,height:165+XH-52,strokeColor:"#e9ecef",backgroundColor:"#f8f9fa",fillStyle:"solid",roughness:0,strokeWidth:1});
- els.push({type:"text",id:"exception-title",x:39,y:190+delta,text:"분기 · 대안",fontSize:17,fontFamily:6,strokeColor:"#646c76",roughness:0});
+ els.push({type:"rectangle",id:"exception-lane",x:18,y:178+delta,width:bottomW,height:165+XH-52,strokeColor:"#ececec",backgroundColor:"#f9f9f9",fillStyle:"solid",roughness:0,strokeWidth:1});
+ els.push({type:"text",id:"exception-title",x:39,y:190+delta,text:"분기 · 대안",fontSize:17,fontFamily:6,strokeColor:"#6b6b6b",roughness:0});
  let prev=-1;
  for(const id of off) {
   const parents=edges.filter(e=>e.to===id&&mainSet.has(e.from));

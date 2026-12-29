@@ -1,4 +1,4 @@
-import {renderData,row,blue,paper,rule} from './data-canvas.js';
+import {renderData,row,shade,paper,rule} from './data-canvas.js';
 import {check,memoryParts,single} from './data-source.mjs';
 
 function layout(source,config,{top,measure,heading,line,rect,text}){
@@ -28,12 +28,12 @@ function layout(source,config,{top,measure,heading,line,rect,text}){
  }
  // Sparse/large objects must not generate an element for every hidden byte.
  if(unit>=8)for(let off=1;off<size;off++)if(!boundaries.has(off)){
-  line('byte-'+off,[[x(off),y],[x(off),y-6]],'axis',{strokeColor:'#a5adb6'});
+  line('byte-'+off,[[x(off),y],[x(off),y-6]],'axis',{strokeColor:'#adadad'});
  }
  for(const p of parts){
   const w=p.size*unit,i=p.off,c=x(i)+w/2,group='area-'+i;
   const style=p.pad?{strokeStyle:'dashed'}:{},color=p.pad?rule:undefined;
-  rect('field-'+i,x(i),y,w,p.pad?paper:blue,group,style);
+  rect('field-'+i,x(i),y,w,p.pad?paper:shade,group,style);
   rect('size-'+i,x(i),y+row,w,paper,group,style);
   text('name-'+i,p.label,c,y+row/2,group,{size:p.fontSize,font:p.pad?6:8,color,limit:w-4});
   text('width-'+i,p.size+' B',c,y+row*1.5,group,{size:p.valueSize,color,limit:w-4});

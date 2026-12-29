@@ -1,0 +1,5 @@
+{
+  "columns": [["Staff"], ["Control"], ["Business", "Mail"], [null, "Internet"]],
+  "split": {"between":["Business", "Mail"], "labels":["업무망", "비업무망"]},
+  "barrier": {"before":"Internet", "row":"lower"}
+}

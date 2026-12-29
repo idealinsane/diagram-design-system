@@ -52,7 +52,7 @@ function layout(source,config,{top,heading,measure,line,rect,text}){
  text('axis-unit',unit,0,y0-24,'axis',{align:'left',size:15,color:rule});
  for(const t of marks){
   const coord=x(t);
-  line('time-'+t,[[coord,y0-10],[coord,base+9]],'axis',{strokeStyle:'dashed',strokeColor:'#c5cfdc'});
+  line('time-'+t,[[coord,y0-10],[coord,base+9]],'axis',{strokeStyle:'dashed',strokeColor:'#cfcfcf'});
   text('time-value-'+t,t,coord,y0-24,'axis',{size:15});
  }
  for(const [i,lane] of lanes.entries()){
