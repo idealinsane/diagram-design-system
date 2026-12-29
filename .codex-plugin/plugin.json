@@ -1,0 +1,27 @@
+{
+  "name": "diagram-design-system",
+  "version": "1.0.0",
+  "description": "Mermaid와 JSON 설정을 편집 가능한 Excalidraw 장면과 SVG·PNG로 변환합니다. 순서도, 계층도, 시퀀스, 토폴로지, 자료구조, 타임라인, 메모리 배치를 지원합니다.",
+  "author": {
+    "name": "idealinsane"
+  },
+  "repository": "https://github.com/idealinsane/diagram-design-system",
+  "keywords": [
+    "mermaid",
+    "excalidraw",
+    "diagrams",
+    "topology"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Diagram Design System",
+    "shortDescription": "Mermaid에서 편집 가능한 Excalidraw와 SVG·PNG 생성",
+    "longDescription": "Mermaid와 JSON 설정을 편집 가능한 Excalidraw 장면과 SVG·PNG로 변환합니다. 순서도, 계층도, 시퀀스, 토폴로지, 자료구조, 타임라인, 메모리 배치를 지원합니다.",
+    "developerName": "idealinsane",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "Mermaid 원본을 편집 가능한 Excalidraw와 SVG로 변환해 줘.",
+      "도서관 예약 절차를 계층도로 그려 줘."
+    ]
+  }
+}
