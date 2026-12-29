@@ -19,7 +19,57 @@ function centered(p,j,t){
  while(right.length<left.length)add(right,false);
  return {at,p:[...left,at,...right]};
 }
-export function placeBound(elements,{preferHorizontal=false,obstacles=[]}={}){
+// Retain the independently placed labels as a safe fallback. Only align
+// matching edges on paired paths, never labels chosen by spelling or row.
+function alignPeerLabels(peers, runs, arrows, boxes, placed){
+ const mate=new Map(peers), byEdge=new Map(), aligned=[];
+ const key=(s,t)=>JSON.stringify([s,t]);
+ for(const r of runs){
+  const {startBinding:s,endBinding:t}=r.arrow.e;
+  if(!s||!t)continue;
+  const k=key(s.elementId,t.elementId);
+  byEdge.set(k,byEdge.has(k)?null:r); // no ambiguous parallel edges
+ }
+ for(const a of byEdge.values()){
+  if(!a)continue;
+  const s=a.arrow.e.startBinding.elementId,t=a.arrow.e.endBinding.elementId;
+  if(!mate.has(s)&&!mate.has(t))continue;
+  const b=byEdge.get(key(mate.get(s)??s,mate.get(t)??t));
+  if(!b||b.y-a.y<(a.t.height+b.t.height)/2+4)continue;
+  const pair=[a,b], blocked=[];
+  // Center the widest label in the common span, not each label on its
+  // own line. Reserve extra room at arrowheads and exclude occupied spans.
+  const start=Math.max(a.left,b.left), end=Math.min(a.right,b.right);
+  let lo=start+6,hi=Infinity;
+  for(const r of pair){
+   hi=Math.min(hi,r.right-r.t.width-(r.j===r.path.length-2?20:6));
+   const h=r.t.height/2+2;
+   const avoid=([x,y,u,v])=>{
+    if(y<r.y+h&&v>r.y-h)blocked.push([x-r.t.width-2,u+2]);
+   };
+   for(const n of boxes)avoid(n.b);
+   for(const l of placed)if(l!==a.entry&&l!==b.entry)avoid(l.b);
+   for(const ar of arrows.values())if(ar!==r.arrow)for(const seg of segs(ar.p))avoid(segBox(seg,3));
+  }
+  if(lo>hi)continue;
+  const ideal=(start+end-Math.max(a.t.width,b.t.width))/2;
+  const left=[ideal,lo,hi,...blocked.flat()].filter(x=>x>=lo&&x<=hi&&!blocked.some(([l,h])=>x>l&&x<h))
+    .sort((x,y)=>Math.abs(x-ideal)-Math.abs(y-ideal))[0];
+  if(left===undefined)continue;
+  for(const r of pair){
+   const {t,arrow,path,j,entry}=r;
+   const {p}=centered(path,j,(left+t.width/2-r.left)/(r.right-r.left));
+   arrow.p=p;
+   arrow.e.points=p.map(([x,y])=>[x-arrow.e.x,y-arrow.e.y]);
+   t.x=left;t.textAlign='left';
+   entry.b=rect(t.x,t.y,t.width,t.height,2);
+  }
+  aligned.push([a.t.containerId,b.t.containerId]);
+ }
+ return aligned;
+}
+export class LabelPlacementError extends Error {}
+export function placeBound(elements,{preferHorizontal=false,obstacles=[],peers=[]}={}){
  const arrows=new Map(elements.filter(x=>x.type==='arrow').map(e=>[e.id,{e,p:abs(e)}]));
  const boxes=elements.filter(e=>e.type==='rectangle'&&e.id!=='exception-lane').map(e=>({id:e.id,b:rect(e.x,e.y,e.width,e.height,3)}));
  const labels=elements.filter(x=>x.type==='text'&&arrows.has(x.containerId)).sort((a,b)=>b.width-a.width||a.containerId.localeCompare(b.containerId,'en'));
@@ -57,7 +107,7 @@ export function placeBound(elements,{preferHorizontal=false,obstacles=[]}={}){
    movedPorts.push({arrows:[id,j],before:Math.abs(oldA-oldB),after:Math.abs(p[0][0]-q[0][0])});
   }
  }
- const placed=[],rerouted=[];
+ const placed=[],rerouted=[],runs=[];
  for(const t of labels){
   const a=arrows.get(t.containerId), other=[...arrows.values()].filter(z=>z!==a);
   const raw=a.p, paths=[{p:raw,shift:0}];
@@ -82,21 +132,24 @@ export function placeBound(elements,{preferHorizontal=false,obstacles=[]}={}){
      // A label wider than a horizontal run must not obscure its elbow.
      const horizontal=u[1]===v[1];
      if(preferHorizontal&&ss.length>1&&horizontal&&(b[0]<Math.min(u[0],v[0])+3||b[2]>Math.max(u[0],v[0])-3))continue;
-     hits.push({b,p,at,rank:preferHorizontal&&!horizontal?1:0,cost:(cand.shift?100+Math.abs(cand.shift):0)+Math.abs(j-(ss.length-1)/2)*9+Math.abs(q-.5)*15,shift:cand.shift});
+     hits.push({b,p,at,path:cand.p,j,rank:preferHorizontal&&!horizontal?1:0,cost:(cand.shift?100+Math.abs(cand.shift):0)+Math.abs(j-(ss.length-1)/2)*9+Math.abs(q-.5)*15,shift:cand.shift});
     }
    }
   }
   hits.sort((x,y)=>x.rank-y.rank||x.cost-y.cost);
-  if(!hits.length)throw Error('읽을 공간이 없는 화살표 라벨: '+t.containerId+' '+t.text);
+  if(!hits.length)throw new LabelPlacementError('읽을 공간이 없는 화살표 라벨: '+t.containerId+' '+t.text);
   const q=hits[0];a.p=q.p;
   t.x=q.at[0]-t.width/2;t.y=q.at[1]-t.height/2;
   a.e.points=q.p.map(([x,y])=>[x-a.e.x,y-a.e.y]);
   a.e.width=Math.max(...q.p.map(p=>p[0]))-Math.min(...q.p.map(p=>p[0]));
   a.e.height=Math.max(...q.p.map(p=>p[1]))-Math.min(...q.p.map(p=>p[1]));
-  placed.push({id:t.containerId,b:q.b,text:t.text});
+  const entry={id:t.containerId,b:q.b,text:t.text};placed.push(entry);
+  const {path,j}=q, [left,y]=path[j], [right,y2]=path[j+1];
+  if(peers.length&&y===y2&&right>left)runs.push({t,arrow:a,path,j,entry,left,right,y});
   if(q.shift)rerouted.push({id:t.containerId,offset:q.shift});
  }
- return {checked:labels.length,rerouted,movedPorts,centers:placed};
+ const aligned=alignPeerLabels(peers,runs,arrows,boxes,placed);
+ return {checked:labels.length,rerouted,movedPorts,centers:placed,aligned};
 }
 
 // Measure fallback fonts on a temporary copy, never stretch the exported text.

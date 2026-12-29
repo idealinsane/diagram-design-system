@@ -1,8 +1,9 @@
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as cvt,exportToSvg} from '@excalidraw/excalidraw';
-import {placeBound} from './native-labels.mjs';
+import {placeBound,LabelPlacementError,addLabelBackings} from './native-labels.mjs';
 import {relation} from './route-candidates.mjs';
 import {checkCenteredPorts} from './port-centers.mjs';
+import {branchColumns} from './branch-columns.mjs';
 const I='#1e1e1e', W=156,H=83,S=300, pool=[], headings=[];
 const insist=(v,m)=>{if(!v)throw Error(m)};
 function text(id,x,y,value,size=18,color=I){pool.push({id,type:'text',x,y,text:value,fontFamily:6,fontSize:size,strokeColor:color,roughness:0});}
@@ -23,6 +24,34 @@ const segs=p=>p.slice(1).map((v,i)=>[p[i],v]);
 const hit=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];
 const bounds=(p,q,m=1)=>[Math.min(p[0],q[0])-m,Math.min(p[1],q[1])-m,Math.max(p[0],q[0])+m,Math.max(p[1],q[1])+m];
 const box=e=>[e.x,e.y,e.x+e.width,e.y+e.height];
+// Each phase has one independent branch. Retry only its incoming edge;
+// rebuilding the point lists prevents label anchors leaking into a second try.
+function layoutPhase(edges,by,labels,boxes,headers,peers=[]){
+ const branch=edges.find(e=>e.detour), arrows=edges.map(e=>by.get(e.id));
+ const ids=new Set(edges.map(e=>e.id)), texts=labels.filter(t=>ids.has(t.containerId));
+ for(const detour of [false,true]){
+   for(const e of edges){
+     const a=by.get(e.id), path=detour&&e===branch?e.detour:e.path;
+     [a.x,a.y]=path[0];a.points=path.map(([x,y])=>[x-a.x,y-a.y]);
+     a.width=Math.max(...path.map(p=>p[0]))-Math.min(...path.map(p=>p[0]));
+     a.height=Math.max(...path.map(p=>p[1]))-Math.min(...path.map(p=>p[1]));
+   }
+   if(!detour){
+     const path=branch.path;
+     const blocked=[...boxes,...headers].some(n=>n.id!==branch.a&&n.id!==branch.b&&
+       segs(path).some(([p,q])=>hit(bounds(p,q),box(n))));
+     if(blocked||edges.some(e=>{
+       if(e===branch)return false;
+       const r=relation(path,e.path);return r.crossing||r.overlap||r.touch;
+     }))continue;
+   }
+   try{
+     return placeBound([...boxes,...arrows,...texts],{preferHorizontal:true,obstacles:headers,peers});
+   }catch(err){
+     if(detour||!(err instanceof LabelPlacementError))throw err;
+   }
+ }
+}
 function sizeLabel(id,s){
  const t=value=>cvt([{type:'rectangle',id,x:0,y:0,width:W,height:H,label:{text:value,fontSize:19,fontFamily:6}}],{regenerateIds:false}).find(e=>e.type==='text');
  const single=t(s);if(single.text===s)return s;
@@ -65,42 +94,48 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
    if(i)arrow('overview-arrow-'+i,[[x-gap+6,83.5],[x-6,83.5]]);
  }
  let top=158,maxDepth=0, local=0;
+ const phaseFrames=[], alignedPairs=[];
  for(const [i,g] of phases.entries()){
    const main=main_path.filter(n=>owner.get(n)===g.id), alt=g.nodes.filter(n=>!main.includes(n)), inside=links.filter(e=>owner.get(e.a)===g.id&&owner.get(e.b)===g.id);
-   insist(alt.length===1,'Current router requires one branch per phase');
-   const q=alt[0], inc=inside.filter(e=>e.b===q), out=inside.filter(e=>e.a===q);
-   insist(inc.length===1&&out.length===1,'Branch cardinality');
-   const j=main.indexOf(inc[0].a), k=main.indexOf(out[0].b);insist(j>=0&&j<k,'Branch direction');
-   const positions=new Map(main.map((n,l)=>[n,[92+l*S,0]]));
-   positions.set(q,[92+(j+k)*S/2,185]);
+   const grid=branchColumns(main,alt,inside.map(e=>({from:e.a,to:e.b})),g.column_pairs);
+   insist(grid?.branches.length===1,'Expected one linear branch in phase '+g.id);
+   const fork=grid.branches[0];
+   insist(fork.split!=null&&fork.join!=null,'Branch must leave and rejoin the main path in '+g.id);
+   const first=fork.lane[0],last=fork.lane.at(-1);
+   for(const [m,n] of fork.pairs)alignedPairs.push([fork.top[m],fork.lane[n]]);
+   const positions=new Map(g.nodes.map(n=>[n,[92+grid.cols.get(n)*S,main.includes(n)?0:185]]));
    const seen=new Set(),root={id:g.id,title:`0${i+1}  ${g.name}`,items:sub[g.id]};
    const pilot=tree(root,positions,seen,1);insist(seen.size===g.nodes.length,'Unmapped child');
    const shift=top-pilot.bbox[1]+30;
    positions.forEach(p=>p[1]+=shift);
-   const group=tree(root,positions,new Set(),1);maxDepth=Math.max(maxDepth,group.max);group.bbox[0]=44;group.bbox[2]=1170;draw(group);
+   const group=tree(root,positions,new Set(),1);maxDepth=Math.max(maxDepth,group.max);
+   group.bbox[0]=Math.min(44,group.bbox[0]);draw(group);
+   phaseFrames.push(pool.find(e=>e.id==='group-'+g.id));
    for(const n of g.nodes){const [x,y]=positions.get(n);rect(n,x,y,W,H,{label:labelBy.get(n)});}
    for(const e of inside){
     const [x,y]=positions.get(e.a),[u,v]=positions.get(e.b), a=x+W/2,b=u+W/2;
-    const p=e.b===q?[[a,y+H],[a,v-44],[b,v-44],[b,v]]:
-      e.a===q?[[x+W,y+H/2],[b,y+H/2],[b,v+H]]:
+    const entry=e.b===first&&e.a===fork.split, exit=e.a===last&&e.b===fork.join;
+    const detour=entry?[[a,y+H],[a,v-44],[b,v-44],[b,v]]:null;
+    const p=entry?[[a,y+H],[a,v+H/2],[u,v+H/2]]:
+      exit?[[x+W,y+H/2],[b,y+H/2],[b,v+H]]:
       u>x?[[x+W,y+H/2],[u,v+H/2]]:
       [[a,y],[a,y-17],[b,v-17],[b,v]];
     const id='edge-'+local++;
     arrow(id,p,e.a,e.b,e.label);
-    expected.push({...e,id});
+    expected.push({...e,id,path:p,detour,phase:g.id});
    }
    const [, y,, bottom]=group.bbox;
    if(i){const t=transitions[i-1];insist(t.b===main[0]&&!t.label,'Unsupported handoff');}
    if(i<phases.length-1){const t=transitions[i];insist(t.a===main.at(-1)&&owner.get(t.b)===phases[i+1].id&&!t.label,'Unsupported exit');}
    top=bottom+6;
  }
+ // Let long branches expand the canvas without clipping the last column.
+ const right=Math.max(1170,...phaseFrames.map(f=>f.x+f.width+6));
+ for(const f of phaseFrames)f.width=right-f.x;
  const scene=cvt(pool,{regenerateIds:false}), by=new Map(scene.map(x=>[x.id,x]));
+ for(const [a,b] of alignedPairs)insist(by.get(a).x===by.get(b).x,'Unaligned peers '+a+' / '+b);
  const boxes=[...nodes.keys()].map(n=>by.get(n)), arrows=expected.map(e=>by.get(e.id)), labels=scene.filter(e=>e.type==='text'&&by.get(e.containerId)?.type==='arrow'), headers=headings.map(id=>by.get(id));
- for(const a of arrows){
-   const raw=pool.find(e=>e.id===a.id);
-   a.x=raw.x;a.y=raw.y;a.points=raw.points.map(p=>p.slice());
- }
- const layout=placeBound([...boxes,...arrows,...labels]);
+ const layout={centers:phases.flatMap(g=>layoutPhase(expected.filter(e=>e.phase===g.id),by,labels,boxes,headers,alignedPairs).centers)};
  insist(scene.filter(e=>e.type==='text').every(e=>e.strokeColor===I),'Non-black text');
  const ports=checkCenteredPorts(arrows,boxes);
  insist(!ports.offCenter.length,'Off-center single ports '+JSON.stringify(ports.offCenter));
@@ -123,13 +158,7 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
  insist(!crossings&&!overlaps,'Arrow intersections '+crossings+'/'+overlaps);
  const svg=await exportToSvg({elements:scene,files:{},appState:{viewBackgroundColor:'#fff',exportBackground:true},exportPadding:14,skipInliningFonts:true});
  document.querySelector('#grouped').replaceChildren(svg);
- const names=new Set(labels.map(x=>x.text));let white=0;
- for(const t of svg.querySelectorAll('text')){
-   if(parseFloat(t.getAttribute('font-size'))!==16||!names.has(t.textContent))continue;
-   const b=t.getBBox(),r=document.createElementNS('http://www.w3.org/2000/svg','rect');
-   for(const [k,v] of Object.entries({x:b.x-1,y:b.y-1,width:b.width+2,height:b.height+2,fill:'#fff'}))r.setAttribute(k,v);
-   t.before(r);white++;
- }
+ const white=addLabelBackings(svg,labels,16,1);
  insist(white===labels.length,'Export label backgrounds');
  const report={blackText:scene.filter(e=>e.type==='text').length,visibleNestedGroups:scene.filter(e=>e.type==='rectangle'&&e.id.startsWith('group-')).length-phases.length,maxGroupDepth:maxDepth,leaves:nodes.size,sourceLinks:links.length,boundArrows:arrows.length,implicitSequentialHandoffs:transitions,nativeLabels:labels.length,fixedBox:[W,H],centeredSinglePorts:ports.singles.length,crossings,overlaps,labelClearanceChecks:labels.length*(arrows.length-1),whiteExportBackings:white};
  return {svg:svg.outerHTML,scene:JSON.stringify({type:'excalidraw',version:2,source:'https://excalidraw.com',elements:scene,appState:{viewBackgroundColor:'#ffffff'},files:{}},null,2),report};

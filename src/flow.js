@@ -2,7 +2,7 @@ import {checkCenteredPorts} from "./port-centers.mjs";
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as convert,exportToSvg} from '@excalidraw/excalidraw';
 import {relayout} from './layout.js';
-import {placeBound} from './native-labels.mjs';
+import {placeBound,addLabelBackings} from './native-labels.mjs';
 import {relation} from './route-candidates.mjs';
 const params={mainHeight:83,otherHeight:83,boundLabels:true};
 const points=a=>a.points.map(([x,y])=>[x+a.x,y+a.y]);
@@ -30,7 +30,8 @@ export const renderFlow=async(source,config)=>{
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);
  if(!/^flowchart LR\s*\n/.test(source))fail('지원 문법: flowchart LR');
  const input=source.trimEnd()+'\nclass '+config.main.join(',')+' main';
- const initial=relayout(input,params), nodes=new Map(initial.els.filter(e=>initial.nodes.has(e.id)).map(e=>[e.id,e]));
+ const settings={...params,column_pairs:config.column_pairs};
+ const initial=relayout(input,settings), nodes=new Map(initial.els.filter(e=>initial.nodes.has(e.id)).map(e=>[e.id,e]));
  const width=(id,phrase)=>{
   const e=nodes.get(id), t=convert([{...e,label:{...e.label,text:phrase}}],{regenerateIds:false}).find(e=>e.type==='text');
   return !t||t.text.includes('\n')?Infinity:t.width;
@@ -51,9 +52,9 @@ export const renderFlow=async(source,config)=>{
   const matches=initial.edges.filter(e=>e.from+'->'+e.to===edge);
   if(matches.length!==1||!matches[0].label||!['blue','red'].includes(col))fail('문구가 있고 정확히 하나인 화살표에만 강조색을 지정할 수 있습니다: '+edge);
  }
- const graph=relayout(input,{...params,emphasis:{nodes:{},edges:{},...config.emphasis},nodeDisplay:display});
+ const graph=relayout(input,{...settings,emphasis:{nodes:{},edges:{},...config.emphasis},nodeDisplay:display});
  const scene=convert(graph.els,{regenerateIds:false});
- const layout=placeBound(scene);
+ const layout=placeBound(scene,{peers:graph.peers});
  const arrows=scene.filter(e=>e.type==='arrow'), byId=new Map(scene.map(e=>[e.id,e]));
  const boxes=scene.filter(e=>e.type==='rectangle'&&graph.nodes.has(e.id));
  if(arrows.length!==graph.edges.length||boxes.length!==graph.nodes.size||!boxes.every(b=>b.width===156&&b.height===83))fail('요소 또는 박스 크기가 달라졌습니다');
@@ -85,13 +86,7 @@ export const renderFlow=async(source,config)=>{
  window.stage='render';window.renderCalls++;
  const svg=await exportToSvg({elements:scene,files:{},appState:{viewBackgroundColor:'#ffffff',exportBackground:true},exportPadding:12,skipInliningFonts:true});
  document.getElementById('c').replaceChildren(svg);
- const names=new Set(bound.map(t=>t.text));let white=0;
- for(const txt of svg.querySelectorAll('text')){
-  if(parseFloat(txt.getAttribute('font-size'))!==14||!names.has(txt.textContent))continue;
-  const bb=txt.getBBox(), plate=document.createElementNS('http://www.w3.org/2000/svg','rect');
-  for(const [k,v] of Object.entries({x:bb.x-1,y:bb.y,width:bb.width+2,height:bb.height,fill:'#fff'}))plate.setAttribute(k,v);
-  txt.before(plate);white++;
- }
+ const white=addLabelBackings(svg,bound,14);
  if(white!==bound.length)fail('렌더링 후 흰 라벨 수 불일치');
  const report={centeredPorts,nodes:boxes.length,arrows:arrows.length,boundLabels:bound.length,endpointCount:arrows.length*2,crossings,overlaps,clearanceChecks,whiteBackings:white,movedPorts:layout.movedPorts,detours:layout.rerouted,accents,coloredArrows:arrows.filter(a=>a.strokeColor!=='#1e1e1e').length};
  window.stage='done';

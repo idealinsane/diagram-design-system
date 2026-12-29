@@ -1,5 +1,6 @@
 import {centerSinglePorts} from "./port-centers.mjs";
 import {optimizeRoutes} from "./route-candidates.mjs";
+import {branchColumns} from './branch-columns.mjs';
 export function relayout(source, options = {}) {
  const nodes=new Map(), edges=[];let main=[];
  for(const line of source.trim().split(/\n/).map(s=>s.trim())) {
@@ -14,19 +15,21 @@ export function relayout(source, options = {}) {
  const W=156,H=options.mainHeight??52,XH=options.otherHeight??52,S=266, delta=H-52,Y=266+delta, ink="#1e1e1e", gray="#8e8e8e",blue="#1864ab",red="#c92a2a";
  const pos=new Map(), els=[], mainSet=new Set(main);
  const tone={blue,red}; const accents=options.emphasis??{nodes:{},edges:{}};
- let j=0;
- for(const id of main)pos.set(id,[38+(j++)*S,52]);
  const off=[...nodes.keys()].filter(id=>!mainSet.has(id));
- const last=38+(main.length-1)*S+W;
+ const grid=branchColumns(main,off,edges,options.column_pairs);
+ if(!grid&&options.column_pairs?.length)throw Error('Cannot align ambiguous secondary paths; use disjoint linear branches');
+ for(const [i,id] of main.entries())pos.set(id,[38+(grid?.cols.get(id)??i)*S,52]);
+ let prev=-1;
+ for(const id of off){
+  const parents=edges.filter(e=>e.to===id&&mainSet.has(e.from));
+  const legacy=parents.length?Math.min(...parents.map(e=>main.indexOf(e.from))):prev+1;
+  const place=grid?.cols.get(id)??Math.max(legacy,prev+1);
+  prev=place;pos.set(id,[38+place*S,Y]);
+ }
+ const last=Math.max(...[...pos.values()].map(p=>p[0]))+W;
  const bottomW=Math.max(last-21,off.length*S+28);
  els.push({type:"rectangle",id:"exception-lane",x:18,y:178+delta,width:bottomW,height:165+XH-52,strokeColor:"#ececec",backgroundColor:"#f9f9f9",fillStyle:"solid",roughness:0,strokeWidth:1});
  els.push({type:"text",id:"exception-title",x:39,y:190+delta,text:"분기 · 대안",fontSize:17,fontFamily:6,strokeColor:"#6b6b6b",roughness:0});
- let prev=-1;
- for(const id of off) {
-  const parents=edges.filter(e=>e.to===id&&mainSet.has(e.from));
-  let place=parents.length?Math.min(...parents.map(e=>main.indexOf(e.from))):prev+1;
-  place=Math.max(place,prev+1);prev=place;pos.set(id,[38+place*S,Y]);
- }
  for(const [id,label] of nodes) {
   const [x,y]=pos.get(id), primary=mainSet.has(id);
   els.push({type:"rectangle",id,x,y,width:W,height:primary?H:XH,strokeColor:tone[accents.nodes[id]]??ink,backgroundColor:"#ffffff",fillStyle:"solid",roughness:0,strokeWidth:accents.nodes[id]?2.5:1.6,label:{text:options.nodeDisplay?.get(id)??label,fontSize:18,fontFamily:6,strokeColor:ink}});
@@ -44,9 +47,10 @@ export function relayout(source, options = {}) {
  for(const [i,e] of edges.entries()){
   const [x,y]=pos.get(e.from),[u,v]=pos.get(e.to),fm=mainSet.has(e.from),tm=mainSet.has(e.to);
   let pts,c=tone[accents.edges[e.from+"->"+e.to]]??ink,candidates=[];
-  if(fm&&tm&&u===x+S)pts=[[x+W,y+H/2],[u,v+H/2]];
+  const neighbors=u===x+S||(grid&&u>x&&!Array.from(pos.values()).some(([px,py])=>py===y&&x<px&&px<u));
+  if(fm&&tm&&neighbors)pts=[[x+W,y+H/2],[u,v+H/2]];
   else if(fm&&tm){const a=x+W/2+port(e.from,"t"),d=u+W/2+port(e.to,"t");pts=[[a,y],[a,routeY.nav],[d,routeY.nav],[d,v]];routeY.nav-=18;}
-  else if(!fm&&!tm&&u===x+S)pts=[[x+W,y+XH/2],[u,v+XH/2]];
+  else if(!fm&&!tm&&neighbors)pts=[[x+W,y+XH/2],[u,v+XH/2]];
   else if(!fm&&!tm){const a=x+W/2+port(e.from,"b"),d=u+W/2+port(e.to,"b");pts=[[a,y+XH],[a,routeY.off],[d,routeY.off],[d,v+XH]];routeY.off+=22;}
   else {
     const a=x+W/2+port(e.from,fm?"b":"t",u-x),d=u+W/2+port(e.to,tm?"b":"t",x-u);
@@ -81,5 +85,6 @@ export function relayout(source, options = {}) {
   }
   routes.push({from:e.from,to:e.to,label:e.label,id,pts,trial:e.trial});
  }
- return {els,nodes,edges,routes};
+ const peers=grid?.branches.flatMap(b=>b.pairs.map(([i,j])=>[b.top[i],b.lane[j]]))??[];
+ return {els,nodes,edges,routes,peers};
 }

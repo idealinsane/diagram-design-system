@@ -12,11 +12,20 @@ Mermaid 원본과 JSON 설정을 읽어 편집 가능한 Excalidraw 장면과 �
 
 모드 바로가기: [flow](references/design-rules.md#flow) · [hierarchy](references/design-rules.md#hierarchy) · [sequence](references/design-rules.md#sequence) · [topology](references/design-rules.md#topology) · [structure](references/design-rules.md#structure) · [timeline](references/design-rules.md#timeline) · [memory](references/design-rules.md#memory)
 
-이 저장소의 CLI는 기본판이다. 확장판 전용 `column_pairs`는 지원하지 않는다. 설계 규칙을 바꿀 때는 위 문서에서 공통으로 적용되는 가장 높은 계층을 한 번만 수정한다. 이 안내에는 설치·실행 방법과 예제 경로만 둔다.
+`flow`와 `hierarchy`는 [자동 분기 정렬과 `column_pairs`](references/design-rules.md#f2-분기-정렬)를 지원한다. 설계 규칙을 바꿀 때는 위 문서에서 공통으로 적용되는 가장 높은 계층을 한 번만 수정한다. 이 안내에는 설치·실행 방법과 예제 경로만 둔다.
+
+## 스킬로 사용하기
+
+[SKILL.md](SKILL.md)와 [설계 지침](references/design-rules.md)은 저장소와 설치본이 함께 쓴다. 저장소에서 직접 사용할 때는 저장소 루트가 변환기 루트다. 번들로 설치할 때는 **같은 커밋**에서 아래 파일을 복사한다.
+
+- 스킬 루트: `SKILL.md`와 `references/design-rules.md`를 같은 상대 경로에 둔다.
+- 스킬의 `scripts/converter/`: 저장소 루트의 `cli.mjs`, `package.json`, `package-lock.json`, `src/`, `examples/`를 그대로 둔다.
+
+별도의 확장 모듈을 내려받지 않아도 된다. `test/`, `.gitignore`, README는 저장소 관리용이다. 아래 예제는 변환기 루트에서 실행한다.
 
 ## 실행
 
-Node.js, npm, Chromium 계열 브라우저가 필요하다. 저장소 루트에서 `npm ci`를 실행한다. 표준 경로의 macOS Chrome은 자동으로 감지한다. 그 외에는 `CHROME_PATH`를 브라우저 실행 파일로 설정하거나 `npx playwright-core install chromium`을 실행한다.
+Node.js, npm, Chromium 계열 브라우저가 필요하다. 변환기 루트에서 `npm ci`를 실행한다. 표준 경로의 macOS Chrome은 자동으로 감지한다. 그 외에는 `CHROME_PATH`를 브라우저 실행 파일로 설정하거나 `npx playwright-core install chromium`을 실행한다.
 
 ```text
 node cli.mjs <mode> <input.mmd> <config.json> <output.excalidraw> [--svg <output.svg>] [--png <output.png>] [--layers <new-directory>]
@@ -28,7 +37,7 @@ node cli.mjs <mode> <input.mmd> <config.json> <output.excalidraw> [--svg <output
 
 ## 예제
 
-아래 명령은 저장소 루트에서 각각 독립적으로 실행할 수 있다. 첫 번째는 [구성 관계](examples/topology.mmd)와 [배치 설정](examples/topology.json), 두 번째는 [도서관 예약](examples/topology-layers.mmd)과 [주석·순서 설정](examples/topology-layers.json)을 쓴다.
+아래 명령은 각각 독립적으로 실행할 수 있다. 첫 번째는 [구성 관계](examples/topology.mmd)와 [배치 설정](examples/topology.json), 두 번째는 [도서관 예약](examples/topology-layers.mmd)과 [주석·순서 설정](examples/topology-layers.json)을 쓴다.
 
 ```sh
 node cli.mjs topology examples/topology.mmd examples/topology.json topology.excalidraw --svg topology.svg
@@ -45,4 +54,4 @@ node cli.mjs timeline examples/work.mmd examples/timeline.json timeline.excalidr
 
 [순서도 예제](references/design-rules.md#flow), [같은 원본의 계층도 설정](references/design-rules.md#hierarchy)과 [시퀀스 예제](references/design-rules.md#sequence)는 지침에서 바로 복사할 수 있다.
 
-테스트는 의존성과 브라우저를 준비한 뒤 `node --test`로 실행한다.
+저장소의 테스트는 의존성과 브라우저를 준비한 뒤 저장소 루트에서 `node --test`로 실행한다.
