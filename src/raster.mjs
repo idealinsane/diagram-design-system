@@ -1,29 +1,27 @@
-// Optional export only. Rasterize the exact generated SVG, never rebuild a
-// second layout in canvas. Scale is shared by every layer in a single export.
-export async function rasterize(svg) {
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
-  const image = new Image();
+// Render the exact SVG as a document, not as a detached Image. That provides
+// access to its own FontFaceSet and lets Chromium wait for each embedded font.
+export async function rasterize(browser,svg) {
+  const root=svg.match(/^<svg\b[^>]*>/)?.[0];
+  const dimension=key=>Math.round(Number(root?.match(new RegExp('\\b'+key+'="([0-9.]+)"'))?.[1]));
+  const width=dimension('width'),height=dimension('height');
+  if(!width||!height||width*3>32767||height*3>32767||width*height*9>48000000)
+    throw Error('PNG is too large or SVG dimensions are invalid. Export SVG only or split the diagram.');
+  const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:3});
+  const url='https://dds-render.invalid/diagram.svg';
   try {
-    image.src = url;
-    await image.decode();
-    // SVG image documents load embedded webfonts when painted. Attach the
-    // image before drawing it to ensure its font faces participate in paint.
-    document.body.append(image);
-    await new Promise(requestAnimationFrame);
-    const w = image.naturalWidth * 3,
-      h = image.naturalHeight * 3;
-    if (!w || !h || w > 32767 || h > 32767 || w * h > 48000000)
-      throw Error('PNG is too large. Export SVG only or split the diagram.');
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(image, 0, 0, w, h);
-    const data = canvas.toDataURL('image/png');
-    if (!data.startsWith('data:image/png;base64,')) throw Error('Could not export PNG');
-    return data.split(',')[1];
+    await page.route('**/*',route=>route.request().url()===url
+      ?route.fulfill({status:200,contentType:'image/svg+xml;charset=utf-8',body:svg})
+      :route.abort());
+    await page.goto(url,{waitUntil:'load'});
+    await page.evaluate(async()=>{
+      const svg=document.documentElement;
+      if(svg.localName!=='svg')throw Error('Invalid SVG document');
+      await Promise.all([...document.fonts].map(font=>font.load()));
+      await document.fonts.ready;
+
+    });
+    return await page.screenshot({type:'png',omitBackground:true,scale:'device'});
   } finally {
-    image.remove();
-    URL.revokeObjectURL(url);
+    await page.close();
   }
 }

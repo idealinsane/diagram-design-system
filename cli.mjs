@@ -6,6 +6,7 @@ import { chromium } from 'playwright-core';
 import { build } from 'esbuild';
 import { buildFontBundle } from './src/font-bundle.mjs';
 import { validateConfig } from './src/config-validation.mjs';
+import { rasterize } from './src/raster.mjs';
 
 const entries={
  free:['free.js','renderFree'],topology:['topology.js','renderTopology'],
@@ -74,7 +75,7 @@ async function main() {
     srcDir = fileURLToPath(new URL('./src/', import.meta.url));
   const bundle = await build({
     stdin: {
-      contents: `import {${fn}} from "./${entry}"; import {rasterize} from './raster.mjs'; window.convertMermaid=${fn};window.rasterize=rasterize;`,
+      contents: `import {${fn}} from "./${entry}"; window.convertMermaid=${fn};`,
       resolveDir: srcDir,
     },
     bundle: true,
@@ -96,7 +97,7 @@ async function main() {
     await page.evaluate(async()=>{await Promise.all([...document.fonts].map(f=>f.load()));await document.fonts.ready;});
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     const result = await page.evaluate(
-      async ({ source, config, separate, png, fonts }) => {
+      async ({ source, config, separate, fonts }) => {
         const embed = (source) => {
           const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
           const svg = doc.documentElement;
@@ -125,27 +126,27 @@ async function main() {
         const result = await window.convertMermaid(source, config, { separate });
         const scene=result.scene, svg=embed(result.svg);
         const layers=Object.fromEntries(Object.entries(result.layers??{}).map(([k,v])=>[k,embed(v)]));
-        const images = {};
-        if (png) {
-          images.combined = await window.rasterize(svg);
-          for (const [name, text] of Object.entries(layers)) images[name] = await window.rasterize(text);
-        }
-        return { scene, svg, layers, images };
+        return { scene, svg, layers };
       },
-      { source, config, separate: Boolean(layerDir), png: Boolean(pngPath), fonts }
+      { source, config, separate: Boolean(layerDir), fonts }
     );
+    const images = {};
+    if (pngPath) {
+      images.combined = await rasterize(browser,result.svg);
+      for (const [name,svg] of Object.entries(result.layers)) images[name] = await rasterize(browser,svg);
+    }
     // Do not create any output until the complete render has succeeded.
     const save = (path, bytes) => writeFile(path, bytes, { flag: 'wx' });
     if (layerDir) {
       await mkdir(layerDir);
       for (const [name, svg] of Object.entries(result.layers)) {
         await save(resolve(layerDir, name + '.svg'), svg);
-        if (pngPath) await save(resolve(layerDir, name + '.png'), Buffer.from(result.images[name], 'base64'));
+        if (pngPath) await save(resolve(layerDir, name + '.png'), images[name]);
       }
     }
     await save(output, result.scene);
     if (svgPath) await save(svgPath, result.svg);
-    if (pngPath) await save(pngPath, Buffer.from(result.images.combined, 'base64'));
+    if (pngPath) await save(pngPath, images.combined);
     console.log('Created ' + targets.map((p) => basename(p)).join(', '));
   } finally {
     await browser.close();
