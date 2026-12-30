@@ -16,9 +16,9 @@ Mermaid 원본과 JSON 설정을 읽어 편집 가능한 Excalidraw 장면과 �
 
 ## 플러그인으로 사용하기
 
-이 비공개 저장소 자체가 두 플랫폼의 Git 마켓 `idealinsane-diagrams`이자 플러그인 `diagram-design-system`이다. 공개 마켓 등록이나 별도 소스 복사가 필요 없다. [공통 진입점](skills/draw/SKILL.md)은 루트의 [스킬](SKILL.md), [설계 지침](references/design-rules.md), [변환기](cli.mjs)를 그대로 사용한다. 훅이나 MCP 서버는 등록하지 않는다.
+이 공개 저장소 자체가 두 플랫폼의 Git 마켓 `idealinsane-diagrams`이자 플러그인 `diagram-design-system`이다. 공개 마켓 등록이나 별도 소스 복사가 필요 없다. [공통 진입점](skills/draw/SKILL.md)은 루트의 [스킬](SKILL.md), [설계 지침](references/design-rules.md), [변환기](cli.mjs)를 그대로 사용한다. 훅이나 MCP 서버는 등록하지 않는다.
 
-설치·업데이트에는 저장소 읽기 권한과 대화형 입력 없이 작동하는 Git 인증이 필요하다. HTTPS 대신 SSH를 사용하려면 아래 Git URL만 해당 저장소의 SSH 주소로 바꾼다. 토큰을 URL에 넣지 않는다. 렌더링에는 [실행 환경](#실행)이 필요하다. Claude Code는 캐시를 만들 때 잠금 파일로 npm 의존성을 설치할 수 있다. 에이전트는 설치본을 수정하지 않고 임시 사본에서 실행하며, 필요한 패키지를 내려받을 때는 네트워크가 필요할 수 있다.
+공개 저장소이므로 HTTPS로 설치·업데이트할 때 Git 인증은 필요하지 않다. HTTPS 대신 SSH를 사용하려면 아래 Git URL만 해당 저장소의 SSH 주소로 바꾼다. 토큰을 URL에 넣지 않는다. 렌더링에는 [실행 환경](#실행)이 필요하다. Claude Code는 캐시를 만들 때 잠금 파일로 npm 의존성을 설치할 수 있다. 에이전트는 설치본을 수정하지 않고 임시 사본에서 실행하며, 필요한 패키지를 내려받을 때는 네트워크가 필요할 수 있다.
 
 ### Claude Code
 
@@ -36,7 +36,7 @@ claude plugin install diagram-design-system --marketplace https://github.com/ide
 claude plugin marketplace update idealinsane-diagrams && claude plugin update diagram-design-system@idealinsane-diagrams
 ```
 
-먼저 마켓의 최신 목록을 가져온 뒤 설치본을 바꾼다. 마켓만 새로고침하거나 이전 목록을 기준으로 검사하면 예전 버전이 남을 수 있다. 실행 중인 세션에는 `/reload-plugins`로 반영하거나 새 세션을 시작한다. 직접 추가한 이 마켓의 자동 업데이트는 기본적으로 꺼져 있다. 원하면 `/plugin` → **Marketplaces** → `idealinsane-diagrams`에서 켠다. 백그라운드 Git 인증도 작동해야 한다. [Claude Code 플러그인 관리](https://code.claude.com/docs/en/plugins/install)
+먼저 마켓의 최신 목록을 가져온 뒤 설치본을 바꾼다. 마켓만 새로고침하거나 이전 목록을 기준으로 검사하면 예전 버전이 남을 수 있다. 실행 중인 세션에는 `/reload-plugins`로 반영하거나 새 세션을 시작한다. 직접 추가한 이 마켓의 자동 업데이트는 기본적으로 꺼져 있다. 원하면 `/plugin` → **Marketplaces** → `idealinsane-diagrams`에서 켠다. SSH 등 인증이 필요한 URL을 사용하는 경우 백그라운드에서도 인증이 작동해야 한다. [Claude Code 플러그인 관리](https://code.claude.com/docs/en/plugins/install)
 
 ### Codex CLI
 
@@ -112,3 +112,7 @@ node cli.mjs timeline examples/work.mmd examples/timeline.json timeline.excalidr
 [순서도 예제](references/design-rules.md#flow), [같은 원본의 계층도 설정](references/design-rules.md#hierarchy)과 [시퀀스 예제](references/design-rules.md#sequence)는 지침에서 바로 복사할 수 있다.
 
 저장소의 테스트는 의존성과 브라우저를 준비한 뒤 저장소 루트에서 `node --test`로 실행한다.
+
+## 지속적 통합(CI)
+
+GitHub Actions의 [CI](.github/workflows/ci.yml)는 브랜치 push, main 대상 PR 업데이트, 수동 실행 시 잠금 파일로 의존성을 설치하고 Chromium 및 한글 글꼴을 준비한 뒤 플러그인 메타데이터와 전체 자동 테스트를 확인한다. 결과는 저장소의 Actions 탭에서 확인한다. LLM의 의미 해석과 시각적 적절성은 결정론적 변환 테스트와 별도로 검토한다.
