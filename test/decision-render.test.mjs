@@ -90,3 +90,34 @@ test('flow compact: reciprocal connections share a diamond face and stay straigh
   const m=relation(tidy(abs(a)),tidy(abs(q)));assert.equal(m.overlap,0);assert.equal(m.crossing,0);assert.equal(m.touch,0);
  }
 });
+
+
+for(const spacing of ['compact','standard']){
+ test('hierarchy '+spacing+': native two-line diamond keeps planned geometry and exact ports',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'dds-hierarchy-two-line-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const p=n=>join(dir,n);
+  // Independent review fixture: the 19px native label previously expanded
+  // the 200x120 decision to 200x124 after its routes were planned.
+  const graph='flowchart LR\nA["Begin check-in"]\nD{"Check-in method?"}\nB["Scan QR"]\nC["Manual lookup"]\nE["Record attendance"]\nA --> D\nD -->|QR| B\nD -->|Manual| C\nB --> E\nC --> E';
+  const cfg={spacing,phases:[{id:'p',name:'Check-in',nodes:['A','D','B','C','E']}],main_path:['A','D','B','E'],hierarchy:{p:['A',{id:'choice',title:'Check-in choice',items:['D','B','C']},'E']}};
+  writeFileSync(p('source.mmd'),graph);writeFileSync(p('config.json'),JSON.stringify(cfg));
+  execFileSync(process.execPath,[cli,'hierarchy',p('source.mmd'),p('config.json'),p('valid.excalidraw'),'--svg',p('valid.svg')],{stdio:'pipe'});
+  const {elements}=JSON.parse(readFileSync(p('valid.excalidraw'),'utf8')),by=new Map(elements.map(e=>[e.id,e]));
+  const d=by.get('D'),label=elements.find(e=>e.type==='text'&&e.containerId==='D');
+  assert.deepEqual([d.type,d.width,d.height],['diamond',200,120]);
+  assert.equal(label.text,'Check-in\nmethod?');
+  assert.ok(diamondLabelFits(label,d));
+  assert.ok(d.boundElements.some(e=>e.id===label.id));
+  const arrows=elements.filter(e=>e.type==='arrow'&&e.startBinding&&e.endBinding);
+  assert.equal(arrows.length,5);
+  assert.ok(!checkCenteredPorts(arrows,['A','D','B','C','E'].map(id=>by.get(id))).offCenter.length);
+  const actual=arrows.map(a=>a.startBinding.elementId+'->'+a.endBinding.elementId).sort();
+  assert.deepEqual(actual,['A->D','B->E','C->E','D->B','D->C'].sort());
+  for(const a of arrows.filter(a=>a.startBinding.elementId==='D'||a.endBinding.elementId==='D')){
+   const ps=a.points.map(([x,y])=>[a.x+x,a.y+y]),out=a.startBinding.elementId==='D';
+   assert.doesNotThrow(()=>portOn(out?ps[0]:ps.at(-1),d,.51,out?ps[1]:ps.at(-2)));
+   assert.equal(diamondInteriorHit(ps,d,.51),false);
+   if(out){const e=elements.find(e=>e.type==='text'&&e.containerId===a.id);assert.equal(e.text,a.endBinding.elementId==='B'?'QR':'Manual');assert.ok(a.boundElements.some(n=>n.id===e.id));}
+  }
+  assert.match(readFileSync(p('valid.svg'),'utf8'),/Check-in/);
+ });
+}
