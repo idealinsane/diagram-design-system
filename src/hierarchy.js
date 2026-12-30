@@ -61,12 +61,25 @@ function shape(id,positions,decisions){
 }
 function sizeLabel(id,s,decision){
  const b={type:decision?'diamond':'rectangle',id,x:0,y:0,width:decision?DECISION_WIDTH:W,height:decision?DECISION_HEIGHT:H};
- const t=value=>cvt([{...b,label:{text:value,fontSize:19,fontFamily:6}}],{regenerateIds:false}).find(e=>e.type==='text');
- const single=t(s);if(single.text===s&&diamondLabelFits(single,b))return s;
  const words=s.split(/\s+/u);
- const choices=words.slice(1).map((_,j)=>[words.slice(0,j+1).join(' '),words.slice(j+1).join(' ')]).map(l=>({l,t:l.map(t)})).filter(({l,t})=>t.every((v,i)=>v.text===l[i])).filter(({l})=>{if(!decision)return true;const v=t(l.join('\n'));return v.text===l.join('\n')&&diamondLabelFits(v,b);});
- choices.sort((a,b)=>Math.abs(a.t[0].width-a.t[1].width)-Math.abs(b.t[0].width-b.t[1].width));
- insist(choices.length,id+' : node label exceeds two intact-word lines');return choices[0].l.join('\n');
+ // A native bound label can enlarge its container (e.g. a two-line
+ // decision at 19px becomes 124px high). Accept only a measured label
+ // whose converted shape retains the exact geometry used by the router.
+ for(const fontSize of decision?[19,18]:[19]){
+  const probe=value=>{
+   const converted=cvt([{...b,label:{text:value,fontSize,fontFamily:6}}],{regenerateIds:false});
+   return {box:converted.find(e=>e.id===id),text:converted.find(e=>e.type==='text')};
+  };
+  const fits=(value,{box,text})=>text?.text===value&&box?.width===b.width&&box.height===b.height&&diamondLabelFits(text,b);
+  const single=probe(s);
+  if(fits(s,single))return {text:s,fontSize};
+  const choices=words.slice(1).map((_,j)=>[words.slice(0,j+1).join(' '),words.slice(j+1).join(' ')])
+   .map(l=>({l,t:l.map(v=>probe(v).text)})).filter(({l,t})=>t.every((v,i)=>v?.text===l[i]))
+   .filter(({l})=>{const value=l.join('\n');return fits(value,probe(value));});
+  choices.sort((a,b)=>Math.abs(a.t[0].width-a.t[1].width)-Math.abs(b.t[0].width-b.t[1].width));
+  if(choices.length)return {text:choices[0].l.join('\n'),fontSize};
+ }
+ throw Error(id+' : node label exceeds two intact-word lines in fixed geometry');
 }
 function tree(g,positions,seen,depth,decisions){
  insist(g.items?.length,'empty group '+g.id);let kids=[], max=depth;
@@ -123,7 +136,7 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub,spacing})
    const group=tree(root,positions,new Set(),1,decisions);maxDepth=Math.max(maxDepth,group.max);
    group.bbox[0]=Math.min(44,group.bbox[0]);draw(group);
    phaseFrames.push(pool.find(e=>e.id==='group-'+g.id));
-   for(const n of g.nodes){const b=shape(n,positions,decisions);rect(n,b.x,b.y,b.width,b.height,{label:labelBy.get(n),type:b.type});}
+   for(const n of g.nodes){const b=shape(n,positions,decisions);const label=labelBy.get(n);rect(n,b.x,b.y,b.width,b.height,{label:label.text,size:label.fontSize,type:b.type});}
    for(const e of inside){
     const [x,y]=positions.get(e.a),[u,v]=positions.get(e.b), a=x+W/2,b=u+W/2;
     const entry=e.b===first&&e.a===fork.split, exit=e.a===last&&e.b===fork.join;
@@ -149,13 +162,15 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub,spacing})
  const scene=cvt(pool,{regenerateIds:false}), by=new Map(scene.map(x=>[x.id,x]));
  for(const [a,b] of alignedPairs)insist(by.get(a).x+by.get(a).width/2===by.get(b).x+by.get(b).width/2,'Unaligned peers '+a+' / '+b);
  const boxes=[...nodes.keys()].map(n=>by.get(n)), arrows=expected.map(e=>by.get(e.id)), labels=scene.filter(e=>e.type==='text'&&by.get(e.containerId)?.type==='arrow'), headers=headings.map(id=>by.get(id));
+ // Check actual native geometry before placing labels or validating ports.
+ for(const n of boxes)insist(n.width===(decisions.has(n.id)?DECISION_WIDTH:W)&&n.height===(decisions.has(n.id)?DECISION_HEIGHT:H),'Node changed size after preflight: '+n.id);
  const layout={centers:phases.flatMap(g=>layoutPhase(expected.filter(e=>e.phase===g.id),by,labels,boxes,headers,alignedPairs).centers)};
  insist(scene.filter(e=>e.type==='text').every(e=>e.strokeColor===I),'Non-black text');
  const ports=checkCenteredPorts(arrows,boxes);
  insist(!ports.offCenter.length,'Off-center single ports '+JSON.stringify(ports.offCenter));
  for(const n of boxes){
    const t=scene.find(e=>e.containerId===n.id);
-   insist(n.type===(decisions.has(n.id)?'diamond':'rectangle')&&n.width===(decisions.has(n.id)?DECISION_WIDTH:W)&&n.height===(decisions.has(n.id)?DECISION_HEIGHT:H)&&t.text===labelBy.get(n.id)&&t.text.split('\n').length<=2&&diamondLabelFits(t,n),'Box size or wrapping '+n.id);
+   insist(n.type===(decisions.has(n.id)?'diamond':'rectangle')&&n.width===(decisions.has(n.id)?DECISION_WIDTH:W)&&n.height===(decisions.has(n.id)?DECISION_HEIGHT:H)&&t.text===labelBy.get(n.id).text&&t.fontSize===labelBy.get(n.id).fontSize&&t.text.split('\n').length<=2&&diamondLabelFits(t,n),'Box size or wrapping '+n.id);
  }
  for(const e of expected){
    const a=by.get(e.id);insist(a.startBinding?.elementId===e.a&&a.endBinding?.elementId===e.b&&!a.startArrowhead&&a.endArrowhead==='arrow','Binding or direction '+e.id);
