@@ -97,8 +97,10 @@ for(const mode of ['flow','hierarchy']){
   if(mode==='flow'){
    for(const [i,[from,to]] of edges.entries()){
     const a=get('edge-'+i),p=a.points.map(([x,y])=>[a.x+x,a.y+y]);
-    assert.equal(portOn(p[0],get(from),.51,p[1]).side,'right');
-    assert.equal(portOn(p.at(-1),get(to),.51,p.at(-2)).side,'left');
+    // Preserve the forward lane's central faces; branching and rejoining
+    // use the secondary face where the primary face serves the main path.
+    assert.equal(portOn(p[0],get(from),.51,p[1]).side,i===3?'bottom':'right');
+    assert.equal(portOn(p.at(-1),get(to),.51,p.at(-2)).side,i===5?'bottom':'left');
    }
    assert.equal(label(3).text,'추가 입력 내용을 다시 확인');
   }

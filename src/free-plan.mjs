@@ -169,8 +169,7 @@ export function routeHits(path,r,pad=0){
  return segments(path).some(([[a,b],[x,y]])=>intersects({x:Math.min(a,x)-.001-pad,y:Math.min(b,y)-.001-pad,width:Math.abs(a-x)+.002+2*pad,height:Math.abs(b-y)+.002+2*pad},r));
 }
 function endpoint(n,side,delta){return shapePort(n,side,delta);}
-// The Mermaid direction is a preferred axis, not a prohibition on real
-// reverse/lateral edges. Prefer that axis whenever the edge changes rank.
+// Base geometric candidates; the semantic direction remains unchanged.
 function sideOptions(a,b,direction){
  const dx=b.col-a.col,dy=b.row-a.row;
  const horizontal=dx===0?null:dx>0?['right','left']:['left','right'];
@@ -179,6 +178,27 @@ function sideOptions(a,b,direction){
  if(!horizontal)options.push(['left','left'],['right','right']);
  if(!vertical)options.push(['top','top'],['bottom','bottom']);
  return options;
+}
+// Reserve the forward reading axis for collinear progress. When a connection
+// returns toward an earlier rank, try the orthogonal corridor first, not
+// the reverse-facing main ports. A genuine return edge is never deleted.
+function rankedSideOptions(g,e,forwardOut,forwardIn){
+ const a=g.nodes.get(e.from),b=g.nodes.get(e.to),tb=g.direction==='TB';
+ const axial=tb?b.row-a.row:b.col-a.col,transverse=tb?b.col-a.col:b.row-a.row;
+ const base=sideOptions(a,b,g.direction);
+ const aux=tb?['left','right']:['top','bottom'];
+ const toward=transverse>0?[aux[1],aux[0]]:[aux[0],aux[1]];
+ const primary=tb?['bottom','top']:['right','left'];
+ let preferred=[];
+ if(e.directed!==false&&axial<0){
+  if(transverse)preferred.push(toward);
+  preferred.push([aux[0],aux[0]],[aux[1],aux[1]]);
+ }else if(e.directed!==false&&axial>0&&transverse&&(forwardOut.has(e.from)||forwardIn.has(e.to))){
+  preferred.push([forwardOut.has(e.from)?toward[0]:primary[0],forwardIn.has(e.to)?toward[1]:primary[1]]);
+ }
+ const unique=new Map();
+ for(const pair of [...preferred,...base]){const k=pair.join(':');if(!unique.has(k))unique.set(k,pair);}
+ return [...unique.values()];
 }
 const uniqueSorted = arr=>[...new Set(arr)].sort((a,b)=>a-b);
 function attemptRoutes(g,obstacles,options,choices,policy){
@@ -200,11 +220,15 @@ function attemptRoutes(g,obstacles,options,choices,policy){
   require(slot.length<=7,'Too many edges on one side');
   const dimension=h?slot[0].n.height:slot[0].n.width;
   const aligned=policy.aligned&&slot.length>1?slot.map(({n,other})=>h?n.row===other.row:n.col===other.col):[];
-  // A preferred side is not a reserved apex. One connection uses the
-  // midpoint (the diamond vertex); multiple connections share the face.
-  // Keep an aligned main path straight when only one is aligned; otherwise
-  // distribute symmetrically. Reciprocal aligned ports then match naturally.
-  const anchor=aligned.filter(Boolean).length===1?aligned.indexOf(true):(slot.length-1)/2;
+  // If a reverse edge must share a primary face, keep the sole forward
+  // collinear connection centered. Without a unique one, use the sole
+  // face-aligned connection or distribute symmetrically.
+  const forward=aligned.map((v,i)=>{
+   const e=slot[i].e,a=g.nodes.get(e.from),b=g.nodes.get(e.to);
+   return v&&e.directed!==false&&(g.direction==='TB'?b.row>a.row&&b.col===a.col:b.col>a.col&&b.row===a.row);
+  });
+  const preferred=forward.filter(Boolean).length===1?forward:aligned;
+  const anchor=preferred.filter(Boolean).length===1?preferred.indexOf(true):(slot.length-1)/2;
   policy.changed ||= anchor!==(slot.length-1)/2;
   const step=Math.min(g.portSpacing??20,dimension/(slot.length+1),(dimension/2-6)/Math.max(1,anchor,slot.length-1-anchor));
   slot.forEach(({n,side,k,e},i)=>{
@@ -233,8 +257,15 @@ function attemptRoutes(g,obstacles,options,choices,policy){
  return {routes,crossings};
 }
 export function routesFree(g,obstacles=[],validateCandidate){
+ const forwardOut=new Set(),forwardIn=new Set(),tb=g.direction==='TB';
+ for(const e of g.edges){
+  const a=g.nodes.get(e.from),b=g.nodes.get(e.to);
+  if(e.directed!==false&&(tb?b.row>a.row&&b.col===a.col:b.col>a.col&&b.row===a.row)){
+   forwardOut.add(e.from);forwardIn.add(e.to);
+  }
+ }
  const options=g.edges.map(e=>{
-  const defaults=sideOptions(g.nodes.get(e.from),g.nodes.get(e.to),g.direction);
+  const defaults=rankedSideOptions(g,e,forwardOut,forwardIn);
   const preferred=g.preferredSides?.get(e.id);
   return preferred?[preferred,...defaults.filter(x=>x[0]!==preferred[0]||x[1]!==preferred[1])]:defaults;
  });

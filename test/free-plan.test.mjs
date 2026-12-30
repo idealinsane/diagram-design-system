@@ -38,12 +38,12 @@ test('TB branch uses bottom-to-top ports even if column delta equals/exceeds row
  assert.equal(validateFreeRoutes(routes,g),0);
  assert.deepEqual(routesFree(g),routes);
 });
-test('LR uses horizontal ports even when row delta is greater; real reverse and lateral edges preserve direction',()=>{
+test('progress follows the primary axis; real reverse edges prefer auxiliary faces without changing direction',()=>{
  for(const [direction,from,to,expected] of [
   ['LR',[0,0],[1,3],['right','left']],
-  ['LR',[1,3],[0,0],['left','right']],
+  ['LR',[1,3],[0,0],['top','bottom']],
   ['LR',[0,2],[0,0],['top','bottom']],
-  ['TB',[1,3],[0,0],['top','bottom']],
+  ['TB',[1,3],[0,0],['left','right']],
   ['TB',[0,0],[2,0],['right','left']]
  ]){
   const g=parseFree('flowchart '+direction+'\nA["A"]\nB["B"]\nA --> B',{positions:{A:from,B:to}});
@@ -120,7 +120,11 @@ test('one collinear connection keeps the midpoint among two or more same-face po
   const names=['B','C','D'].slice(0,count);
   const src='flowchart '+direction+'\nA["A"]\n'+names.map(n=>n+'["'+n+'"]').join('\n')+'\n'+names.map(n=>'A --> '+n).join('\n');
   const positions={A:grid([0,0]),...Object.fromEntries(names.map((n,i)=>[n,grid([1,i])]))};
-  const g=parseFree(src,{positions}),routes=routesFree(g),a=g.nodes.get('A'),axis=direction==='LR'?1:0;
+  const g=parseFree(src,{positions});
+  // Explicit same-face constraint exercises port distribution when the
+  // orthogonal branch face cannot be used, separate from face preference.
+  g.preferredSides=new Map(names.map((_,i)=>['free-edge-'+i,direction==='LR'?['right','left']:['bottom','top']]));
+  const routes=routesFree(g),a=g.nodes.get('A'),axis=direction==='LR'?1:0;
   const mid=axis?a.y+a.height/2:a.x+a.width/2;
   assert.equal(routes[0].pts.length,2);assert.equal(routes[0].pts[0][axis],mid);
   assert.ok(routes.every(r=>r.sideChoice===0));
@@ -130,9 +134,38 @@ test('one collinear connection keeps the midpoint among two or more same-face po
 });
 test('a blocked aligned midpoint falls back to symmetric ports before changing faces',()=>{
  const g=parseFree('flowchart LR\nA["A"]\nB["B"]\nC["C"]\nA --> B\nA --> C',{positions:{A:[0,0],B:[1,0],C:[1,1]}});
+ g.preferredSides=new Map([['free-edge-0',['right','left']],['free-edge-1',['right','left']]]);
  const a=g.nodes.get('A'),mid=a.y+a.height/2,block={id:'heading',x:a.x+a.width+4,y:mid-1,width:12,height:2};
  const r=routesFree(g,[block]);
  assert.ok(r.every(e=>e.sideChoice===0&&e.startSide==='right'&&e.endSide==='left'));
  assert.ok(r.every(e=>e.pts[0][1]!==mid));assert.equal(r[0].pts[0][1]+r[1].pts[0][1],mid*2);
  assert.equal(validateFreeRoutes(r,g,[block]),0);assert.deepEqual(routesFree(g,[block]),r);
+});
+test('reserve forward vertex and arrival face; route feedback along secondary axis',()=>{
+ for(const direction of ['LR','TB']){
+  const grid=p=>direction==='LR'?p:[p[1],p[0]];
+  const src='flowchart '+direction+'\nA["Start"]\nD{"Continue?"}\nB["Next"]\nR["Retry"]\nA --> D\nD -->|yes| B\nD -->|no| R\nR --> A';
+  const g=parseFree(src,{positions:{A:grid([0,0]),D:grid([1,0]),B:grid([2,0]),R:grid([2,1])}});
+  const routes=routesFree(g);
+  const [incoming,main,branch,feedback]=routes;
+  const forward=direction==='LR'?['right','left']:['bottom','top'];
+  const auxiliary=direction==='LR'?['bottom','top']:['right','left'];
+  assert.deepEqual([incoming.startSide,incoming.endSide],forward);
+  assert.deepEqual([main.startSide,main.endSide],forward);assert.equal(main.pts.length,2);
+  assert.equal(branch.startSide,auxiliary[0]);
+  assert.deepEqual([feedback.startSide,feedback.endSide],auxiliary.slice().reverse());
+  assert.equal(feedback.from,'R');assert.equal(feedback.to,'A');
+  assert.equal(validateFreeRoutes(routes,g),0);assert.deepEqual(routesFree(g),routes);
+ }
+});
+test('same-rank reverse corridor prefers side ports; blocked alternatives may use axial reverse',()=>{
+ const g=parseFree('flowchart LR\nA["A"]\nB["B"]\nA --> B',{positions:{A:[1,0],B:[0,0]}});
+ const [r]=routesFree(g);assert.deepEqual([r.startSide,r.endSide],['top','top']);assert.equal(r.from,'A');assert.equal(r.to,'B');
+ // Both auxiliary departure faces are blocked immediately; retain actual
+ // direction through the otherwise valid axial channel instead of losing it.
+ const a=g.nodes.get('A'),blocks=[
+  {id:'top',x:a.x,y:a.y-25,width:a.width,height:20},
+  {id:'bottom',x:a.x,y:a.y+a.height+5,width:a.width,height:20}
+ ];
+ const [f]=routesFree(g,blocks);assert.deepEqual([f.startSide,f.endSide],['left','right']);assert.equal(validateFreeRoutes([f],g,blocks),0);
 });

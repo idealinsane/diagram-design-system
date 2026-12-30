@@ -40,7 +40,7 @@ for(const mode of ['free','flow','hierarchy']){
  });
 }
 
-test('flow compact: decision branches use right and bottom vertices, forward targets use LR ports',t=>{
+test('flow compact: decision branches use right and bottom vertices, merge preserves the main arrival',t=>{
  const dir=mkdtempSync(join(tmpdir(),'dds-lr-flow-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const p=name=>join(dir,name);
  writeFileSync(p('source.mmd'),source);
@@ -55,7 +55,7 @@ test('flow compact: decision branches use right and bottom vertices, forward tar
   const port=portOn(points[0],from,.51,points[1]);
   assert.equal(port.side,a.id==='edge-2'?'bottom':'right');
   if(a.id==='edge-1'||a.id==='edge-2')assert.equal(port.offset,0);
-  assert.equal(portOn(points.at(-1),to,.51,points.at(-2)).side,'left');
+  assert.equal(portOn(points.at(-1),to,.51,points.at(-2)).side,a.id==='edge-4'?'bottom':'left');
   if(['edge-0','edge-1','edge-3'].includes(a.id))assert.ok(points.every(p=>p[1]===points[0][1]),'aligned main path is straight');
  }
  assert.equal(by.get('B').type,'diamond');
