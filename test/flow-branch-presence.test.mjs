@@ -29,3 +29,50 @@ test('compact flow requires a real directed main path, not all branch nodes in d
  assert.throws(()=>relayout(source+'A,B,C,D main',strict),/Main path has no directed edge: B -> C/);
  assert.throws(()=>relayout(source+'D,B,A main',strict),/Main path has no directed edge: D -> B/);
 });
+
+test('compact alternative lane contains every final lower-lane node with clearance, including diamonds',()=>{
+ const source=`flowchart LR
+A["접수"]
+B{"잔액 충분?"}
+C["이체 실행"]
+D["완료 기록"]
+E["정보 요청"]
+F{"기한 내 수신?"}
+G["거절 기록"]
+A --> B
+B -->|예| C
+B -->|아니오| E
+C --> D
+E --> F
+F -->|예| B
+F -->|아니오| G
+class A,B,C,D main`;
+ const {els}=relayout(source,{...options,spacing:'compact',geometryOnly:true,requireMainPath:true,measureLabel:s=>s.length*14});
+ const lane=els.find(e=>e.id==='exception-lane');
+ for(const id of ['E','F','G']){
+  const b=els.find(e=>e.id===id);
+  assert.ok(b.x-lane.x>=18,id+' left clearance');
+  assert.ok(b.y-lane.y>=36,id+' top clearance');
+  assert.ok(lane.x+lane.width-b.x-b.width>=18,id+' right clearance');
+  assert.ok(lane.y+lane.height-b.y-b.height>=18,id+' bottom clearance');
+ }
+});
+
+test('compact alternative lane extends 18px beyond a branch ending at the last main column',()=>{
+ const source=`flowchart LR
+A["접수"]
+B{"잔액 충분?"}
+C["이체 실행"]
+D["완료 기록"]
+E["이체 거절"]
+F["거절 결과 기록"]
+A --> B
+B -->|예| C
+B -->|아니오| E
+C --> D
+E --> F
+class A,B,C,D main`;
+ const {els}=relayout(source,{...options,spacing:'compact',geometryOnly:true,requireMainPath:true,measureLabel:s=>s.length*14});
+ const lane=els.find(e=>e.id==='exception-lane'),last=els.find(e=>e.id==='F');
+ assert.equal(lane.x+lane.width-last.x-last.width,18);
+});

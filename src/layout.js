@@ -42,8 +42,19 @@ export function relayout(source, options = {}) {
  if(off.length){
   const last=Math.max(...[...pos].map(([id,p])=>p[0]+W+(decisions.has(id)?(DECISION_WIDTH-W)/2:0)));
   const bottomW=Math.max(last-21+(off.some(id=>decisions.has(id))?24:0),compact?170:off.length*S+28);
-  els.push({type:"rectangle",id:"exception-lane",x:18,y:178+delta,width:bottomW,height:165+XH-52-shrink,strokeColor:"#ececec",backgroundColor:"#f9f9f9",fillStyle:"solid",roughness:0,strokeWidth:1});
-  els.push({type:"text",id:"exception-title",x:39,y:190+delta,text:"분기 · 대안",fontSize:17,fontFamily:6,strokeColor:"#6b6b6b",roughness:0});
+  let laneX=18,laneY=178+delta,laneRight=laneX+bottomW,laneBottom=laneY+165+XH-52-shrink;
+  if(compact){
+   // Keep the visual region outside every actual lower-lane shape,
+   // including a wider/taller diamond, rather than estimating from columns.
+   for(const id of off){
+    const [x,y]=pos.get(id),diamond=decisions.has(id),w=diamond?DECISION_WIDTH:W,h=diamond?DECISION_HEIGHT:XH;
+    const left=x+(W-w)/2,top=y+(XH-h)/2;
+    laneX=Math.min(laneX,left-18);laneY=Math.min(laneY,top-36);
+    laneRight=Math.max(laneRight,left+w+18);laneBottom=Math.max(laneBottom,top+h+18);
+   }
+  }
+  els.push({type:"rectangle",id:"exception-lane",x:laneX,y:laneY,width:laneRight-laneX,height:laneBottom-laneY,strokeColor:"#ececec",backgroundColor:"#f9f9f9",fillStyle:"solid",roughness:0,strokeWidth:1});
+  els.push({type:"text",id:"exception-title",x:laneX+21,y:laneY+12,text:"분기 · 대안",fontSize:17,fontFamily:6,strokeColor:"#6b6b6b",roughness:0});
  }
  for(const [id,label] of nodes) {
   const [x,y]=pos.get(id), primary=mainSet.has(id);
