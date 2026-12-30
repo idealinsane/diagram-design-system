@@ -34,7 +34,8 @@ function preferredFlow(graph,config){
  const nodes=new Map(boxes.map(e=>[e.id,{...e,col:e.x+e.width/2,row:e.y+e.height/2}]));
  const edges=graph.edges.map((e,i)=>({...e,id:'free-edge-'+i}));
  // A two-outcome LR decision has a right vertex for its aligned path
- // and a bottom vertex for a lower branch. The branch's destination
+ // and a bottom port for a lower branch. A single port uses the vertex;
+ // multiple ports share that face. The branch's destination
  // uses the LR-facing side unless it is on the same column/reverse.
  // Geometry, not the spelling of an outcome label, determines the role.
  const preferredSides=new Map();
@@ -76,14 +77,11 @@ function preferredFlow(graph,config){
    a.width=Math.max(...ps.map(p=>p[0]))-Math.min(...ps.map(p=>p[0]));
    a.height=Math.max(...ps.map(p=>p[1]))-Math.min(...ps.map(p=>p[1]));
   }
-  const layout=placeBound(scene,{peers:graph.peers,preferHorizontal:true,preserveEnd:true,obstacles:title});
+  const layout=placeBound(scene,{peers:graph.peers,preferHorizontal:true,preferStraight:true,preserveEnd:true,obstacles:title});
   const final=routes.map((r,i)=>({...r,pts:points(arrows[i])}));
   const crossings=validateFreeRoutes(final,plan,title);
-  for(const r of final){
-   if(r.sideChoice!==0||!preferredSides.has(r.id))continue;
-   const p=r.pts,n=nodes.get(r.from),port=portOn(p[0],n,.51,p[1]);
-   if(Math.abs(port.offset)>.01)fail('Decision branch must leave its assigned vertex: '+r.id);
-  }
+  // validateFreeRoutes checks the assigned side, perimeter, outgoing ray
+  // and all single-port midpoints. Multi-port offsets may be nonzero.
   const actualBoxes=scene.filter(e=>graph.nodes.has(e.id)&&isNodeShape(e));
   validateLabels(arrows,layout.centers,[...actualBoxes,...title]);
   prepared.set(routes,{scene,layout});

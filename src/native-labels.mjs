@@ -71,7 +71,7 @@ function alignPeerLabels(peers, runs, arrows, boxes, placed,preserveEnd){
  return aligned;
 }
 export class LabelPlacementError extends Error {}
-export function placeBound(elements,{preferHorizontal=false,preserveEnd=false,obstacles=[],peers=[]}={}){
+export function placeBound(elements,{preferHorizontal=false,preferStraight=false,preserveEnd=false,obstacles=[],peers=[]}={}){
  const arrows=new Map(elements.filter(x=>x.type==='arrow').map(e=>[e.id,{e,p:abs(e)}]));
  const boxes=elements.filter(e=>isNodeShape(e)&&e.id!=='exception-lane').map(e=>({id:e.id,b:rect(e.x,e.y,e.width,e.height,3)}));
  const labels=elements.filter(x=>x.type==='text'&&arrows.has(x.containerId)).sort((a,b)=>b.width-a.width||a.containerId.localeCompare(b.containerId,'en'));
@@ -139,7 +139,9 @@ export function placeBound(elements,{preferHorizontal=false,preserveEnd=false,ob
     }
    }
   }
-  hits.sort((x,y)=>x.rank-y.rank||x.cost-y.cost);
+  // In compact flow, do not introduce a detour merely to make a label
+  // horizontal when the existing straight path already has safe clearance.
+  hits.sort((x,y)=>(preferStraight?Number(!!x.shift)-Number(!!y.shift):0)||x.rank-y.rank||x.cost-y.cost);
   if(!hits.length)throw new LabelPlacementError('읽을 공간이 없는 화살표 라벨: '+t.containerId+' '+t.text);
   const q=hits[0];a.p=q.p;
   t.x=q.at[0]-t.width/2;t.y=q.at[1]-t.height/2;

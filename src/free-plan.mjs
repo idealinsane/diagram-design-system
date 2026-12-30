@@ -200,13 +200,12 @@ function attemptRoutes(g,obstacles,options,choices){
   require(slot.length<=7,'Too many edges on one side');
   const dimension=h?slot[0].n.height:slot[0].n.width;
   const aligned=g.alignedPorts&&slot.length===2?slot.map(({n,other})=>h?n.row===other.row:n.col===other.col):[];
-  // A flow decision explicitly assigns its one outgoing edge per vertex.
-  // If another edge shares that face, preserve the requested vertex first.
-  const tips=slot.map(({e,k})=>k==='start'&&e.sideChoice===0&&g.preferredSides?.has(e.id));
-  const tip=tips.filter(Boolean).length===1?tips.indexOf(true):-1;
-  const anchor=tip>=0?tip:aligned.filter(Boolean).length===1?aligned.indexOf(true):(slot.length-1)/2;
-  let step=Math.min(g.portSpacing??20,dimension/(slot.length+1));
-  if(tip>=0)step=Math.min(step,(dimension/2-6)/Math.max(1,anchor,slot.length-1-anchor));
+  // A preferred side is not a reserved apex. One connection uses the
+  // midpoint (the diamond vertex); multiple connections share the face.
+  // Keep an aligned main path straight when only one is aligned; otherwise
+  // distribute symmetrically. Reciprocal aligned ports then match naturally.
+  const anchor=aligned.filter(Boolean).length===1?aligned.indexOf(true):(slot.length-1)/2;
+  const step=Math.min(g.portSpacing??20,dimension/(slot.length+1));
   slot.forEach(({n,side,k,e},i)=>{
    e[k]=endpoint(n,side,(i-anchor)*step);
    e[k+'Side']=side;

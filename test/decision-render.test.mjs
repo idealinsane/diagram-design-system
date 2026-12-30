@@ -65,7 +65,7 @@ test('flow compact: decision branches use right and bottom vertices, forward tar
 });
 
 
-test('flow compact: a recheck return shares the decision face without competing for the bottom vertex',t=>{
+test('flow compact: reciprocal connections share a diamond face and stay straight without reserving its vertex',t=>{
  const dir=mkdtempSync(join(tmpdir(),'dds-tip-conflict-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const p=name=>join(dir,name);
  writeFileSync(p('source.mmd'),source+'\nU -->|재확인| B');
@@ -77,7 +77,14 @@ test('flow compact: a recheck return shares the decision face without competing 
  assert.equal(arrows.length,6);
  const no=arrows.find(a=>a.startBinding.elementId==='B'&&a.endBinding.elementId==='U'),back=arrows.find(a=>a.startBinding.elementId==='U'&&a.endBinding.elementId==='B');
  const b=by.get('B'),np=abs(no),bp=abs(back);
- assert.deepEqual([portOn(np[0],b,.51,np[1]).side,portOn(np[0],b,.51,np[1]).offset],['bottom',0]);
+ const outgoing=portOn(np[0],b,.51,np[1]),incoming=portOn(bp.at(-1),b,.51,bp.at(-2));
+ assert.equal(outgoing.side,'bottom');assert.equal(incoming.side,'bottom');
+ assert.ok(outgoing.offset<0&&incoming.offset>0,'both ports may leave the apex');
+ assert.equal(outgoing.offset,-incoming.offset,'balanced offsets');
+ assert.ok(np.every(p=>p[0]===np[0][0])&&bp.every(p=>p[0]===bp[0][0]),'both reciprocal arrows are straight');
+ assert.equal(portOn(np.at(-1),by.get('U'),.51,np.at(-2)).side,'top');
+ assert.equal(portOn(bp[0],by.get('U'),.51,bp[1]).side,'top');
+ assert.ok(!checkCenteredPorts(arrows,['A','B','C','D','U'].map(id=>by.get(id))).offCenter.length);
  assert.notDeepEqual(np[0],bp.at(-1));
  for(const [i,a] of arrows.entries())for(const q of arrows.slice(i+1)){
   const m=relation(tidy(abs(a)),tidy(abs(q)));assert.equal(m.overlap,0);assert.equal(m.crossing,0);assert.equal(m.touch,0);
