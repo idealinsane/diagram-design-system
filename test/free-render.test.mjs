@@ -92,6 +92,9 @@ test('group handoff labels stay on the straight TB axis before trying side ports
  assert.equal(elements.filter(e=>e.type==='arrow').length,11);
  const frames=elements.filter(e=>e.id.startsWith('free-group-'));
  assert.equal(frames.length,4);
+ const toDecision=by.get('free-edge-3'),decision=by.get('E');
+ assert.ok(toDecision.points.every(([x])=>x===toDecision.points[0][0]),'collinear incoming arrow stays straight with multiple decision ports');
+ assert.ok(Math.abs(toDecision.x+toDecision.points.at(-1)[0]-decision.x-decision.width/2)<=.51);
  for(const [i,from,to,label] of [[1,'B','D','충분'],[4,'E','G','성공']]){
   const a=by.get('free-edge-'+i), start=by.get(from),end=by.get(to);
   assert.equal(a.startBinding.elementId,from);assert.equal(a.endBinding.elementId,to);

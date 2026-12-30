@@ -159,7 +159,7 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth}={}) {
  }
  for(const a of gs)for(const b of gs)if(a!==b&&!subset(a,b)&&!subset(b,a))require(!intersects(a,b),'Group frames overlap: '+a.id+' / '+b.id);
  if(config.title!==undefined)require(clean(config.title),'Invalid title');
- return {direction,nodes,edges,groups:gs.reverse(),title:config.title};
+ return {direction,nodes,edges,groups:gs.reverse(),title:config.title,alignedPorts:true};
 }
 
 const vectors={left:[-1,0],right:[1,0],top:[0,-1],bottom:[0,1]};
@@ -181,7 +181,7 @@ function sideOptions(a,b,direction){
  return options;
 }
 const uniqueSorted = arr=>[...new Set(arr)].sort((a,b)=>a-b);
-function attemptRoutes(g,obstacles,options,choices){
+function attemptRoutes(g,obstacles,options,choices,policy){
  // Port counts and offsets depend on the complete assignment; a fallback
  // must recompute all ports rather than move one endpoint after routing.
  const boxes=[...g.nodes.values()],slots=new Map();
@@ -199,13 +199,14 @@ function attemptRoutes(g,obstacles,options,choices){
   slot.sort((a,b)=>(h?a.other.row-b.other.row:a.other.col-b.other.col)||a.e.id.localeCompare(b.e.id,'en'));
   require(slot.length<=7,'Too many edges on one side');
   const dimension=h?slot[0].n.height:slot[0].n.width;
-  const aligned=g.alignedPorts&&slot.length===2?slot.map(({n,other})=>h?n.row===other.row:n.col===other.col):[];
+  const aligned=policy.aligned&&slot.length>1?slot.map(({n,other})=>h?n.row===other.row:n.col===other.col):[];
   // A preferred side is not a reserved apex. One connection uses the
   // midpoint (the diamond vertex); multiple connections share the face.
   // Keep an aligned main path straight when only one is aligned; otherwise
   // distribute symmetrically. Reciprocal aligned ports then match naturally.
   const anchor=aligned.filter(Boolean).length===1?aligned.indexOf(true):(slot.length-1)/2;
-  const step=Math.min(g.portSpacing??20,dimension/(slot.length+1));
+  policy.changed ||= anchor!==(slot.length-1)/2;
+  const step=Math.min(g.portSpacing??20,dimension/(slot.length+1),(dimension/2-6)/Math.max(1,anchor,slot.length-1-anchor));
   slot.forEach(({n,side,k,e},i)=>{
    e[k]=endpoint(n,side,(i-anchor)*step);
    e[k+'Side']=side;
@@ -242,22 +243,28 @@ export function routesFree(g,obstacles=[],validateCandidate){
  const queue=[initial],seen=new Set([initial.join(',')]);
  let best=null,firstError=null,attempts=0;
  while(queue.length&&attempts<MAX_ATTEMPTS){
-  const choices=queue.shift();attempts++;
+  const choices=queue.shift();
   const changes=choices.filter(Boolean).length;
   let candidate, failure;
-  try{
-   candidate=attemptRoutes(g,obstacles,options,choices);
-   // Optional caller-side validation (e.g. actual rendered label geometry)
-   // can reject the candidate or report its final crossing count.
-   if(validateCandidate){
-    const actual=validateCandidate(candidate.routes);
-    if(Number.isSafeInteger(actual)&&actual>=0)candidate.crossings=actual;
-   }
-   candidate.changes=changes;
-   if(!best||candidate.crossings<best.crossings||(candidate.crossings===best.crossings&&changes<best.changes))best=candidate;
-   // BFS tries fewer exceptions first; zero-crossing primary returns immediately.
-   if(candidate.crossings===0)return candidate.routes;
-  }catch(e){failure=e;firstError??=e;}
+  // Prefer a centered collinear connection. If that distribution is
+  // blocked, retry symmetric ports on the same faces before changing faces.
+  const policy={aligned:g.alignedPorts,changed:false};
+  for(let i=0;i<2&&attempts<MAX_ATTEMPTS;i++){
+   if(i&&!policy.changed)break;
+   if(i)policy.aligned=false;
+   attempts++;
+   try{
+    candidate=attemptRoutes(g,obstacles,options,choices,policy);
+    // Validate actual native label geometry before accepting an assignment.
+    if(validateCandidate){
+     const actual=validateCandidate(candidate.routes);
+     if(Number.isSafeInteger(actual)&&actual>=0)candidate.crossings=actual;
+    }
+    candidate.changes=changes;
+    if(!best||candidate.crossings<best.crossings||(candidate.crossings===best.crossings&&changes<best.changes))best=candidate;
+    if(candidate.crossings===0)return candidate.routes;
+   }catch(e){failure=e;firstError??=e;}
+  }
   if(changes===MAX_CHANGES)continue;
   // Prefer edges implicated by the actual collision. Search is finite and
   // never accepts side changes merely because they shorten a valid route.

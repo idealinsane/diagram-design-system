@@ -114,3 +114,25 @@ test('mode-specific decision vertex preference falls back only if the bottom rou
  assert.equal(fallback[1].startSide,'right');
  assert.equal(validateFreeRoutes(fallback,g,[obstacle]),0);
 });
+test('one collinear connection keeps the midpoint among two or more same-face ports',()=>{
+ for(const direction of ['LR','TB'])for(const count of [2,3]){
+  const grid=p=>direction==='LR'?p:[p[1],p[0]];
+  const names=['B','C','D'].slice(0,count);
+  const src='flowchart '+direction+'\nA["A"]\n'+names.map(n=>n+'["'+n+'"]').join('\n')+'\n'+names.map(n=>'A --> '+n).join('\n');
+  const positions={A:grid([0,0]),...Object.fromEntries(names.map((n,i)=>[n,grid([1,i])]))};
+  const g=parseFree(src,{positions}),routes=routesFree(g),a=g.nodes.get('A'),axis=direction==='LR'?1:0;
+  const mid=axis?a.y+a.height/2:a.x+a.width/2;
+  assert.equal(routes[0].pts.length,2);assert.equal(routes[0].pts[0][axis],mid);
+  assert.ok(routes.every(r=>r.sideChoice===0));
+  assert.equal(new Set(routes.map(r=>r.pts[0][axis])).size,count);
+  assert.equal(validateFreeRoutes(routes,g),0);assert.deepEqual(routesFree(g),routes);
+ }
+});
+test('a blocked aligned midpoint falls back to symmetric ports before changing faces',()=>{
+ const g=parseFree('flowchart LR\nA["A"]\nB["B"]\nC["C"]\nA --> B\nA --> C',{positions:{A:[0,0],B:[1,0],C:[1,1]}});
+ const a=g.nodes.get('A'),mid=a.y+a.height/2,block={id:'heading',x:a.x+a.width+4,y:mid-1,width:12,height:2};
+ const r=routesFree(g,[block]);
+ assert.ok(r.every(e=>e.sideChoice===0&&e.startSide==='right'&&e.endSide==='left'));
+ assert.ok(r.every(e=>e.pts[0][1]!==mid));assert.equal(r[0].pts[0][1]+r[1].pts[0][1],mid*2);
+ assert.equal(validateFreeRoutes(r,g,[block]),0);assert.deepEqual(routesFree(g,[block]),r);
+});
