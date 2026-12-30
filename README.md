@@ -8,13 +8,15 @@ AI 에이전트가 복잡한 내용을 이해하기 쉬운 다이어그램으로
 
 다이어그램의 의미를 보존하면서 일관된 시각 표현을 유지하기 위해 세 계층의 규칙을 조합한다.
 
-- [L1 전체 공통 원칙](references/design-rules.md#l1-전체-공통-원칙): 의미 보존, 일관된 표현, 자동 배치와 검증을 모든 다이어그램에 적용한다.
+- [L1 전체 공통 원칙](references/common.md): 의미 보존, 일관된 표현, 자동 배치와 검증을 모든 다이어그램에 적용한다.
 - [L2 기능별 공통 규칙](references/design-rules.md#l2-기능별-공통-규칙): 노드, 분기, 연결선, 강조 등 필요한 기능의 규칙을 조합한다.
 - [L3 다이어그램별 규칙](references/design-rules.md#l3-다이어그램별-규칙): 선택한 유형의 고유한 표현 방식과 제약을 적용한다.
 
-![L1 공통 원칙을 바탕으로 L2 기능별 규칙을 조합하는 L3 계층도와 순서도 예시](docs/images/design-rule-layers.png)
+![순서도 예시로 보는 L1 공통 원칙, L2 공통 기능, L3 유형별 입력과 검사](docs/images/design-rule-layers.png)
 
-*L1은 모든 유형에 적용한다. 계층도와 순서도는 L2의 노드·분기·라벨 규칙을 공유하며, 순서도에는 강조 규칙도 적용할 수 있다.*
+*순서도 예시. L1은 모든 그림에 적용하고, L2는 필요한 공통 기능을 조합하며, L3는 해당 유형의 입력과 제약을 정한다.*
+
+[규칙 선택표](references/design-rules.md)에서 유형을 고르면 해당 L1·L2·L3 지침을 바로 확인할 수 있다.
 
 ## 사용 방법
 
@@ -59,11 +61,11 @@ codex plugin marketplace upgrade idealinsane-diagrams
 
 | 유형 | 용도 |
 | --- | --- |
-| [순서도 (Flow)](references/design-rules.md#flow) | 작업 절차와 조건에 따른 분기 |
-| [계층도 (Hierarchy)](references/design-rules.md#hierarchy) | 큰 단계와 하위 단계의 세부 흐름 |
-| [시퀀스 (Sequence)](references/design-rules.md#sequence) | 주체 간 요청·응답의 시간순 관계 |
-| [토폴로지 (Topology)](references/design-rules.md#topology) | 시스템 구성, 연결 관계와 사건 |
-| [자료구조 (Structure)](references/design-rules.md#structure) | 객체·필드·참조 관계 |
-| [타임라인 (Timeline)](references/design-rules.md#timeline) | 시간 구간과 동시 실행 |
-| [메모리 (Memory)](references/design-rules.md#memory) | 바이트 위치·크기·패딩 |
-| [자유형 (Free)](references/design-rules.md#free) | 정형 유형에 맞지 않는 개념과 관계 |
+| [순서도 (Flow)](references/modes/flow.md) | 작업 절차와 조건에 따른 분기 |
+| [계층도 (Hierarchy)](references/modes/hierarchy.md) | 큰 단계와 하위 단계의 세부 흐름 |
+| [시퀀스 (Sequence)](references/modes/sequence.md) | 주체 간 요청·응답의 시간순 관계 |
+| [토폴로지 (Topology)](references/modes/topology.md) | 시스템 구성, 연결 관계와 사건 |
+| [자료구조 (Structure)](references/modes/structure.md) | 객체·필드·참조 관계 |
+| [타임라인 (Timeline)](references/modes/timeline.md) | 시간 구간과 동시 실행 |
+| [메모리 (Memory)](references/modes/memory.md) | 바이트 위치·크기·패딩 |
+| [자유형 (Free)](references/modes/free.md) | 정형 유형에 맞지 않는 개념과 관계 |
