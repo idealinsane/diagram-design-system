@@ -26,10 +26,12 @@ export function relayout(source, options = {}) {
   const place=grid?.cols.get(id)??Math.max(legacy,prev+1);
   prev=place;pos.set(id,[38+place*S,Y]);
  }
- const last=Math.max(...[...pos.values()].map(p=>p[0]))+W;
- const bottomW=Math.max(last-21,off.length*S+28);
- els.push({type:"rectangle",id:"exception-lane",x:18,y:178+delta,width:bottomW,height:165+XH-52,strokeColor:"#ececec",backgroundColor:"#f9f9f9",fillStyle:"solid",roughness:0,strokeWidth:1});
- els.push({type:"text",id:"exception-title",x:39,y:190+delta,text:"분기 · 대안",fontSize:17,fontFamily:6,strokeColor:"#6b6b6b",roughness:0});
+ if(off.length){
+  const last=Math.max(...[...pos.values()].map(p=>p[0]))+W;
+  const bottomW=Math.max(last-21,off.length*S+28);
+  els.push({type:"rectangle",id:"exception-lane",x:18,y:178+delta,width:bottomW,height:165+XH-52,strokeColor:"#ececec",backgroundColor:"#f9f9f9",fillStyle:"solid",roughness:0,strokeWidth:1});
+  els.push({type:"text",id:"exception-title",x:39,y:190+delta,text:"분기 · 대안",fontSize:17,fontFamily:6,strokeColor:"#6b6b6b",roughness:0});
+ }
  for(const [id,label] of nodes) {
   const [x,y]=pos.get(id), primary=mainSet.has(id);
   els.push({type:"rectangle",id,x,y,width:W,height:primary?H:XH,strokeColor:tone[accents.nodes[id]]??ink,backgroundColor:"#ffffff",fillStyle:"solid",roughness:0,strokeWidth:accents.nodes[id]?2.5:1.6,label:{text:options.nodeDisplay?.get(id)??label,fontSize:18,fontFamily:6,strokeColor:ink}});
