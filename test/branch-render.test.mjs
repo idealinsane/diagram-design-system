@@ -84,12 +84,13 @@ for(const mode of ['flow','hierarchy']){
 }
 
 for(const mode of ['flow','hierarchy']){
- test(mode+': compact keeps peer alignment, labels and bindings while reducing unlabeled gaps',t=>{
-  const edges=labeled.map(([a,b,l],i)=>[a,b,i===1||i===4?undefined:l]);
+ test(mode+': compact keeps peer alignment, labels and bindings with mode-specific baseline gaps',t=>{
+  const edges=labeled.map(([a,b,l],i)=>[a,b,i===1||i===4?undefined:mode==='flow'&&i===3?'추가 입력 내용을 다시 확인':l]);
   const {get,label}=render(t,mode,edges,undefined,'compact');
   assert.equal(get('B').x,get('U').x);assert.equal(get('C').x,get('R').x);
   const short=get('C').x-(get('B').x+get('B').width);
-  assert.ok(short<80,'unlabeled gap is compact');
+  if(mode==='flow')assert.equal(short,110,'approved baseline gap');
+  else assert.ok(short<80,'unlabeled gap is compact');
   assert.ok(get('B').x-(get('A').x+get('A').width)>short);
   assert.ok(label(0)&&label(3)&&label(2)&&label(5));
  });

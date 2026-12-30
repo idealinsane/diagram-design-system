@@ -32,7 +32,7 @@ export function relayout(source, options = {}) {
   prev=place;cols.set(id,place);pos.set(id,[38+place*S,Y]);
  }
  if(compact){
-  const centers=columnCenters(cols,id=>decisions.has(id)?DECISION_WIDTH:W,edges,options.measureLabel);
+  const centers=columnCenters(cols,id=>decisions.has(id)?DECISION_WIDTH:W,edges,options.measureLabel,{baseGap:110});
   for(const [id,p] of pos)p[0]=38+centers.get(id);
  }
  if(off.length){
