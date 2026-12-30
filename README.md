@@ -1,6 +1,8 @@
 # Diagram Design System
 
-AI 에이전트로 복잡한 내용을 이해하기 쉬운 다이어그램으로 만들기 위한 디자인 시스템이다. Mermaid를 기반으로 편집 가능한 Excalidraw 파일과 SVG·PNG 이미지를 생성한다.
+AI 에이전트가 복잡한 내용을 이해하기 쉬운 다이어그램으로 표현하기 위한 디자인 시스템이다.
+
+에이전트는 설계 지침에 따라 Mermaid 문법과 JSON 설정으로 다이어그램의 구조를 표현한다. 변환기는 이를 바탕으로 배치와 연결선을 계산·검증하고, Excalidraw를 이용해 편집 가능한 장면과 SVG·PNG를 생성한다. 변환 과정에서 LLM을 호출하지 않는다.
 
 ## 설계 지침
 
@@ -12,7 +14,7 @@ AI 에이전트로 복잡한 내용을 이해하기 쉬운 다이어그램으로
 
 ![L1 공통 원칙을 바탕으로 L2 기능별 규칙을 조합하는 L3 계층도와 순서도 예시](docs/images/design-rule-layers.png)
 
-*이 변환기로 직접 생성한 그림이다. 계층도와 순서도가 노드·분기·라벨 규칙을 공유하고, 순서도에는 강조 규칙도 적용할 수 있는 예를 보여준다.*
+*L1은 모든 유형에 적용한다. 계층도와 순서도는 L2의 노드·분기·라벨 규칙을 공유하며, 순서도에는 강조 규칙도 적용할 수 있다.*
 
 ## 사용 방법
 
@@ -51,9 +53,7 @@ codex plugin marketplace upgrade idealinsane-diagrams
 
 ### 기타 에이전트
 
-저장소를 내려받고 에이전트에게 [SKILL.md](SKILL.md)를 읽어 다이어그램을 생성하도록 요청한다. 스킬 폴더로 설치할 때는 저장소 전체를 같은 버전으로 유지한다.
-
-렌더링에는 Node.js, npm, Chromium 계열 브라우저가 필요하다. 직접 변환 명령을 입력할 필요는 없다. 스킬이 실행 절차를 제공한다.
+에이전트에게 저장소의 [SKILL.md](SKILL.md)를 읽고 다이어그램을 생성하도록 요청한다.
 
 ## 지원하는 다이어그램
 
@@ -67,5 +67,3 @@ codex plugin marketplace upgrade idealinsane-diagrams
 | [타임라인 (Timeline)](references/design-rules.md#timeline) | 시간 구간과 동시 실행 |
 | [메모리 (Memory)](references/design-rules.md#memory) | 바이트 위치·크기·패딩 |
 | [자유형 (Free)](references/design-rules.md#free) | 정형 유형에 맞지 않는 개념과 관계 |
-
-에이전트는 그림이 답할 질문에 맞춰 적절한 유형을 선택한다. 확정된 Mermaid와 설정은 LLM 호출 없이 코드로 변환·검증한다.
