@@ -1,11 +1,10 @@
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements,exportToSvg} from '@excalidraw/excalidraw';
-import comic from '../node_modules/@excalidraw/excalidraw/dist/prod/fonts/ComicShanns/ComicShanns-Regular-279a7b317d12eb88de06167bd672b4b4.woff2';
 import {check,isObject,single} from './data-source.mjs';
 
 export const row=44, blue='#e7f5ff', shade='#f0f0f0', paper='#ffffff', rule='#555555';
 const ink='#1e1e1e';
-const mono='Comic Shanns,Menlo,Consolas,monospace',sans='Nunito,Helvetica,Arial,sans-serif';
+const mono='Comic Shanns',sans='Nunito';
 
 function bounds(e){
  for(const [i,key] of ['width','height'].entries()){
@@ -15,16 +14,13 @@ function bounds(e){
 }
 
 // Text and shapes remain separate, grouped Excalidraw elements. Measure the
-// editor face and common standalone SVG fallbacks before allocating columns.
+// same bundled face as the export before allocating columns.
 function canvas(config){
  const elements=[],anchors=[],bindings=[];
  const ctx=document.createElement('canvas').getContext('2d');
  function measure(value,size=16,font=8){
-  const families=font===8?[mono,'Menlo,Consolas,monospace','monospace']:[sans,'sans-serif'];
-  return Math.ceil(Math.max(...families.map(family=>{
-   ctx.font=`${size}px ${family}`;
-   return ctx.measureText(String(value)).width;
-  })));
+  ctx.font=`${size}px "${font===8?mono:sans}"`;
+  return Math.ceil(ctx.measureText(String(value)).width);
  }
  function add(element,group){
   const e={roughness:0,roundness:null,fillStyle:'solid',strokeStyle:'solid',strokeWidth:1,strokeColor:rule,
@@ -94,8 +90,6 @@ export async function renderData(source,config,layout){
  for(const key of ['title','note'])if(config[key]!==undefined)check(single(config[key]),'Expected a short '+key);
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});
  await mermaid.parse(source);
- const face=new FontFace('Comic Shanns',`url(${comic})`);
- document.fonts.add(await face.load());
  await document.fonts.ready;
  const drawing=canvas(config);
  layout(source,config,drawing);

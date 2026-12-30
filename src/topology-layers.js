@@ -31,12 +31,9 @@ export function measure(value, size) {
   const key = JSON.stringify([value, size]);
   if (measured.has(key)) return measured.get(key);
   ctx ??= document.createElement('canvas').getContext('2d');
-  const widths = ['Nunito, sans-serif', 'system-ui', 'Arial, sans-serif', 'sans-serif'].map((f) => {
-    ctx.font = size + 'px ' + f;
-    return ctx.measureText(value).width;
-  });
+  ctx.font = size + 'px Nunito';
   const [e] = native([run('probe', value, size, ink)]);
-  const result = { width: Math.max(e.width, ...widths), height: e.height };
+  const result = { width: Math.max(e.width, ctx.measureText(value).width), height: e.height };
   if (measured.size > 3200) measured.clear();
   measured.set(key, result);
   return result;

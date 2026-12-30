@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { build } from 'esbuild';
+import { buildFontBundle } from './src/font-bundle.mjs';
 
 const entries={
  free:['free.js','renderFree'],topology:['topology.js','renderTopology'],
@@ -66,6 +67,7 @@ async function main() {
     (!Array.isArray(config.phases) || !Array.isArray(config.main_path) || !config.hierarchy)
   )
     throw Error('Config requires phases, main_path, and hierarchy.');
+  const fonts = await buildFontBundle(source, config, mode);
   const [entry, fn] = entries[mode],
     srcDir = fileURLToPath(new URL('./src/', import.meta.url));
   const bundle = await build({
@@ -88,10 +90,39 @@ async function main() {
     await page.setContent(
       '<!doctype html><meta charset=utf-8><main><div id=c></div><div id=diagram></div><div id=grouped></div></main>'
     );
+    await page.addStyleTag({content:Object.values(fonts).map(f=>f.css).join('\n')});
+    await page.evaluate(async()=>{await Promise.all([...document.fonts].map(f=>f.load()));await document.fonts.ready;});
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     const result = await page.evaluate(
-      async ({ source, config, separate, png }) => {
-        const { scene, svg, layers = {} } = await window.convertMermaid(source, config, { separate });
+      async ({ source, config, separate, png, fonts }) => {
+        const embed = (source) => {
+          const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
+          const svg = doc.documentElement;
+          if(svg.localName!=='svg')throw Error('Invalid SVG for font embedding');
+          const used=new Set();
+          for(const text of svg.querySelectorAll('text')){
+            const name=text.getAttribute('font-family')?.split(',')[0].trim();
+            const font=fonts[name];
+            if(!font)throw Error('Unsupported SVG font: '+name);
+            const known=new Set(font.coverage);
+            for(const char of text.textContent){
+              const cp=char.codePointAt(0);
+              if(cp>=32&&!known.has(cp))throw Error('Unsupported font glyph U+'+cp.toString(16).toUpperCase()+': '+char);
+            }
+            text.setAttribute('font-family',name);
+            used.add(name);
+          }
+          if(used.size){
+            const style=doc.createElementNS('http://www.w3.org/2000/svg','style');
+            style.setAttribute('data-dds-fonts','embedded');
+            style.textContent=[...used].map(name=>fonts[name].css).join('\n');
+            svg.prepend(style);
+          }
+          return new XMLSerializer().serializeToString(svg);
+        };
+        const result = await window.convertMermaid(source, config, { separate });
+        const scene=result.scene, svg=embed(result.svg);
+        const layers=Object.fromEntries(Object.entries(result.layers??{}).map(([k,v])=>[k,embed(v)]));
         const images = {};
         if (png) {
           images.combined = await window.rasterize(svg);
@@ -99,7 +130,7 @@ async function main() {
         }
         return { scene, svg, layers, images };
       },
-      { source, config, separate: Boolean(layerDir), png: Boolean(pngPath) }
+      { source, config, separate: Boolean(layerDir), png: Boolean(pngPath), fonts }
     );
     // Do not create any output until the complete render has succeeded.
     const save = (path, bytes) => writeFile(path, bytes, { flag: 'wx' });
