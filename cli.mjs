@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { build } from 'esbuild';
 import { buildFontBundle } from './src/font-bundle.mjs';
+import { validateConfig } from './src/config-validation.mjs';
 
 const entries={
  free:['free.js','renderFree'],topology:['topology.js','renderTopology'],
@@ -57,6 +58,7 @@ async function main() {
     readFile(input, 'utf8'),
     readFile(configuration, 'utf8').then(JSON.parse),
   ]);
+  validateConfig(mode,config);
   if (
     mode === 'flow' &&
     (!Array.isArray(config.main) || !config.main.every((k) => typeof k === 'string' && /^\w+$/.test(k)))

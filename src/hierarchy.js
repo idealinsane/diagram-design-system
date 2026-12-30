@@ -105,6 +105,9 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub,spacing})
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});
  await mermaid.parse(src);
  const {nodes,links,decisions}=parse(src), labelBy=new Map([...nodes].map(([k,v])=>[k,sizeLabel(k,v,decisions.has(k))])), owner=new Map(), expected=[];
+ insist(phases.length>0&&new Set(phases.map(g=>g.id)).size===phases.length&&Object.keys(sub).length===phases.length&&phases.every(g=>Object.hasOwn(sub,g.id)),'Invalid phase IDs or hierarchy keys');
+ insist(main_path.length>0&&new Set(main_path).size===main_path.length&&main_path.every(id=>nodes.has(id)),'Invalid main_path node IDs');
+ for(let i=1;i<main_path.length;i++)insist(links.some(e=>e.a===main_path[i-1]&&e.b===main_path[i]),'Main path has no directed edge: '+main_path[i-1]+' -> '+main_path[i]);
  for(const g of phases)for(const n of g.nodes){insist(!owner.has(n)&&nodes.has(n),'Phase assignment '+n);owner.set(n,g.id);}
  insist(owner.size===nodes.size&&links.every(e=>owner.has(e.a)&&owner.has(e.b)),'Unmapped node');
  const transitions=links.filter(e=>owner.get(e.a)!==owner.get(e.b));
