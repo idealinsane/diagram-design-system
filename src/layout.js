@@ -46,6 +46,10 @@ export function relayout(source, options = {}) {
   const baseHeight=primary?H:XH,diamond=decisions.has(id), width=diamond?DECISION_WIDTH:W,height=diamond?DECISION_HEIGHT:baseHeight;
   els.push({type:diamond?"diamond":"rectangle",id,x:x+(W-width)/2,y:y+(baseHeight-height)/2,width,height,strokeColor:tone[accents.nodes[id]]??ink,backgroundColor:"#ffffff",fillStyle:"solid",roughness:0,strokeWidth:accents.nodes[id]?2.5:1.6,label:{text:options.nodeDisplay?.get(id)??label,fontSize:18,fontFamily:6,strokeColor:ink}});
  }
+ // Compact routing consumes final shapes and the same logical peer pairing,
+ // without running the legacy bottom/top lane router first.
+ const peers=grid?.branches.flatMap(b=>b.pairs.map(([i,j])=>[b.top[i],b.lane[j]]))??[];
+ if(options.geometryOnly)return {els,nodes,edges,peers};
  const nports=new Map(), routeY={down:139+delta,up:226+delta-shrink,off:362+delta+XH-52-shrink,fwd:78,nav:18};
  function port(id,side,direction=0){
   const k=id+side, used=nports.get(k)??new Set();
@@ -109,6 +113,5 @@ export function relayout(source, options = {}) {
   }
   routes.push({from:e.from,to:e.to,label:e.label,id,pts,trial:e.trial});
  }
- const peers=grid?.branches.flatMap(b=>b.pairs.map(([i,j])=>[b.top[i],b.lane[j]]))??[];
  return {els,nodes,edges,routes,peers};
 }

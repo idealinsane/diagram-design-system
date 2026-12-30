@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {portOn} from '../src/port-centers.mjs';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -93,5 +94,13 @@ for(const mode of ['flow','hierarchy']){
   else assert.ok(short<80,'unlabeled gap is compact');
   assert.ok(get('B').x-(get('A').x+get('A').width)>short);
   assert.ok(label(0)&&label(3)&&label(2)&&label(5));
+  if(mode==='flow'){
+   for(const [i,[from,to]] of edges.entries()){
+    const a=get('edge-'+i),p=a.points.map(([x,y])=>[a.x+x,a.y+y]);
+    assert.equal(portOn(p[0],get(from),.51,p[1]).side,'right');
+    assert.equal(portOn(p.at(-1),get(to),.51,p.at(-2)).side,'left');
+   }
+   assert.equal(label(3).text,'추가 입력 내용을 다시 확인');
+  }
  });
 }

@@ -38,3 +38,25 @@ for(const mode of ['free','flow','hierarchy']){
   assert.throws(()=>run('bad'),/Decision requires/);assert.ok(!existsSync(p('bad.svg'))&&!existsSync(p('bad.excalidraw')));
  });
 }
+
+test('flow compact: every forward decision branch and merge prefers LR ports',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-lr-flow-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const p=name=>join(dir,name);
+ writeFileSync(p('source.mmd'),source);
+ writeFileSync(p('config.json'),JSON.stringify({main:['A','B','C','D'],spacing:'compact'}));
+ execFileSync(process.execPath,[cli,'flow',p('source.mmd'),p('config.json'),p('valid.excalidraw'),'--svg',p('valid.svg')]);
+ const {elements}=JSON.parse(readFileSync(p('valid.excalidraw'),'utf8')),by=new Map(elements.map(e=>[e.id,e]));
+ const arrows=elements.filter(e=>e.type==='arrow'&&e.startBinding&&e.endBinding);
+ assert.equal(arrows.length,5);
+ for(const a of arrows){
+  const from=by.get(a.startBinding.elementId),to=by.get(a.endBinding.elementId);
+  const points=a.points.map(([x,y])=>[a.x+x,a.y+y]);
+  assert.equal(portOn(points[0],from,.51,points[1]).side,'right');
+  assert.equal(portOn(points.at(-1),to,.51,points.at(-2)).side,'left');
+  if(['edge-0','edge-1','edge-3'].includes(a.id))assert.ok(points.every(p=>p[1]===points[0][1]),'aligned main path is straight');
+ }
+ assert.equal(by.get('B').type,'diamond');
+ assert.equal(by.get('A').width,156);
+ assert.ok(!checkCenteredPorts(arrows,['A','B','C','D','U'].map(id=>by.get(id))).offCenter.length);
+ for(const label of ['예','아니오'])assert.ok(elements.some(e=>e.type==='text'&&e.text===label&&by.get(e.containerId)?.type==='arrow'));
+});

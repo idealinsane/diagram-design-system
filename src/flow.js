@@ -1,3 +1,4 @@
+import {routesFree,validateFreeRoutes} from './free-plan.mjs';
 import {checkSpacing} from './compact-spacing.mjs';
 import {isDiamond,isNodeShape,diamondLabelFits,diamondInteriorHit} from './decision-shape.mjs';
 import {checkCenteredPorts,portOn} from "./port-centers.mjs";
@@ -25,6 +26,54 @@ function validateLabels(arrows,labels,boxes){
  }
  return checks;
 }
+// Use the already-tested preferred-axis search on the fixed flow geometry.
+// Every candidate is checked with native labels before a side exception wins.
+function preferredFlow(graph,config){
+ const ink='#1e1e1e',tone={blue:'#1864ab',red:'#c92a2a'};
+ const boxes=graph.els.filter(e=>graph.nodes.has(e.id));
+ const nodes=new Map(boxes.map(e=>[e.id,{...e,col:e.x+e.width/2,row:e.y+e.height/2}]));
+ const edges=graph.edges.map((e,i)=>({...e,id:'free-edge-'+i}));
+ const plan={direction:'LR',nodes,edges,portSpacing:36,alignedPorts:true};
+ const title=convert(graph.els.filter(e=>e.id==='exception-title'),{regenerateIds:false});
+ const prepared=new Map();
+ const selected=routesFree(plan,title,routes=>{
+  const skeleton=structuredClone(graph.els);
+  for(const [i,r] of routes.entries()){
+   const [x,y]=r.pts[0];
+   skeleton.push({type:'arrow',id:'edge-'+i,x,y,points:r.pts.map(([a,b])=>[a-x,b-y]),strokeColor:tone[config.emphasis?.edges?.[r.from+'->'+r.to]]??ink,roughness:0,strokeWidth:1.7,endArrowhead:'arrow',start:{id:r.from},end:{id:r.to},...(r.label?{label:{text:r.label,fontSize:14,fontFamily:6,strokeColor:ink}}:{})});
+  }
+  const scene=convert(skeleton,{regenerateIds:false});
+  const arrows=scene.filter(e=>e.type==='arrow');
+  // Native conversion may pull a top/bottom rectangle endpoint 0.5 px
+  // inside its border. Project only that subpixel discrepancy outward
+  // before placing labels; keep the native binding and assigned side.
+  const byId=new Map(scene.map(e=>[e.id,e]));
+  for(const a of arrows){
+   const ps=points(a);
+   for(const [j,id] of [[0,a.startBinding?.elementId],[ps.length-1,a.endBinding?.elementId]]){
+    const b=byId.get(id);if(!b||isDiamond(b))continue;
+    const [x,y]=ps[j],gap=Math.max(b.x-x,x-b.x-b.width,b.y-y,y-b.y-b.height);
+    if(gap>=-.01)continue;
+    const side=portOn(ps[j],b,.51,ps[j===0?1:j-1]).side;
+    if(side==='left')ps[j][0]=b.x;
+    if(side==='right')ps[j][0]=b.x+b.width;
+    if(side==='top')ps[j][1]=b.y;
+    if(side==='bottom')ps[j][1]=b.y+b.height;
+   }
+   [a.x,a.y]=ps[0];a.points=ps.map(([x,y])=>[x-a.x,y-a.y]);
+   a.width=Math.max(...ps.map(p=>p[0]))-Math.min(...ps.map(p=>p[0]));
+   a.height=Math.max(...ps.map(p=>p[1]))-Math.min(...ps.map(p=>p[1]));
+  }
+  const layout=placeBound(scene,{peers:graph.peers,preferHorizontal:true,obstacles:title});
+  const final=routes.map((r,i)=>({...r,pts:points(arrows[i])}));
+  const crossings=validateFreeRoutes(final,plan,title);
+  const actualBoxes=scene.filter(e=>graph.nodes.has(e.id)&&isNodeShape(e));
+  validateLabels(arrows,layout.centers,[...actualBoxes,...title]);
+  prepared.set(routes,{scene,layout});
+  return crossings;
+ });
+ return {...prepared.get(selected),sideExceptions:selected.filter(r=>r.sideChoice!==0).map(r=>({edge:r.from+'->'+r.to,start:r.startSide,end:r.endSide}))};
+}
 window.stage='idle';window.renderCalls=0;
 export const renderFlow=async(source,config)=>{
  window.stage='input';
@@ -34,7 +83,7 @@ export const renderFlow=async(source,config)=>{
  const input=source.trimEnd()+'\nclass '+config.main.join(',')+' main';
  const compact=checkSpacing(config.spacing);
  const settings={...params,column_pairs:config.column_pairs};
- const initial=relayout(input,settings), nodes=new Map(initial.els.filter(e=>initial.nodes.has(e.id)).map(e=>[e.id,e]));
+ const initial=relayout(input,{...settings,geometryOnly:compact}), nodes=new Map(initial.els.filter(e=>initial.nodes.has(e.id)).map(e=>[e.id,e]));
  const width=(id,phrase)=>{
   const e=nodes.get(id), t=convert([{...e,label:{...e.label,text:phrase}}],{regenerateIds:false}).find(e=>e.type==='text');
   return !t||t.text.includes('\n')||!diamondLabelFits(t,e)?Infinity:t.width;
@@ -55,10 +104,16 @@ export const renderFlow=async(source,config)=>{
   const matches=initial.edges.filter(e=>e.from+'->'+e.to===edge);
   if(matches.length!==1||!matches[0].label||!['blue','red'].includes(col))fail('문구가 있고 정확히 하나인 화살표에만 강조색을 지정할 수 있습니다: '+edge);
  }
- const measureLabel=value=>convert([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].width;
- const graph=relayout(input,{...settings,spacing:compact?'compact':'standard',measureLabel,emphasis:{nodes:{},edges:{},...config.emphasis},nodeDisplay:display});
- const scene=convert(graph.els,{regenerateIds:false});
- const layout=placeBound(scene,{peers:graph.peers});
+ const measureLabel=value=>{
+  const w=convert([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].width;
+  // The native arrow label reserves only part of the path width. Allow
+  // long text extra horizontal space so a two-port split need not wrap it.
+  return w>80?Math.ceil(w*1.45):w;
+ };
+ const graph=relayout(input,{...settings,spacing:compact?'compact':'standard',geometryOnly:compact,measureLabel,emphasis:{nodes:{},edges:{},...config.emphasis},nodeDisplay:display});
+ const prepared=compact?preferredFlow(graph,config):null;
+ const scene=prepared?.scene??convert(graph.els,{regenerateIds:false});
+ const layout=prepared?.layout??placeBound(scene,{peers:graph.peers});
  const arrows=scene.filter(e=>e.type==='arrow'), byId=new Map(scene.map(e=>[e.id,e]));
  const boxes=scene.filter(e=>isNodeShape(e)&&graph.nodes.has(e.id));
  if(arrows.length!==graph.edges.length||boxes.length!==graph.nodes.size||!boxes.every(b=>{const e=graph.els.find(s=>s.id===b.id);return b.width===e.width&&b.height===e.height&&b.type===e.type;}))fail('요소 또는 박스 크기가 달라졌습니다');
@@ -77,7 +132,7 @@ export const renderFlow=async(source,config)=>{
     if(diamondInteriorHit(p,b,.51))fail('화살표가 마름모 내부를 통과: '+i);
    }else{
     const gap=Math.max(b.x-x,x-b.x-b.width,b.y-y,y-b.y-b.height);
-    if(gap < -0.01||gap > 0.51)fail('끝점이 테두리와 맞지 않음: '+i);
+    if(gap < -0.01||gap > 0.51)fail('끝점이 테두리와 맞지 않음: '+i+' '+b.id+' '+gap+' '+JSON.stringify([x,y,b.x,b.y,b.width,b.height]));
    }
   }
   if(boxes.some(b=>b.id!==e.from&&b.id!==e.to&&segs(p).some(([u,v])=>extendsInto(u,v,[b.x+1,b.y+1,b.x+b.width-1,b.y+b.height-1]))))fail('화살표가 박스를 가로지름: '+i);
@@ -97,7 +152,7 @@ export const renderFlow=async(source,config)=>{
  document.getElementById('c').replaceChildren(svg);
  const white=addLabelBackings(svg,bound,14);
  if(white!==bound.length)fail('렌더링 후 흰 라벨 수 불일치');
- const report={centeredPorts,nodes:boxes.length,arrows:arrows.length,boundLabels:bound.length,endpointCount:arrows.length*2,crossings,overlaps,clearanceChecks,whiteBackings:white,movedPorts:layout.movedPorts,detours:layout.rerouted,accents,coloredArrows:arrows.filter(a=>a.strokeColor!=='#1e1e1e').length};
+ const report={sideExceptions:prepared?.sideExceptions??null,centeredPorts,nodes:boxes.length,arrows:arrows.length,boundLabels:bound.length,endpointCount:arrows.length*2,crossings,overlaps,clearanceChecks,whiteBackings:white,movedPorts:layout.movedPorts,detours:layout.rerouted,accents,coloredArrows:arrows.filter(a=>a.strokeColor!=='#1e1e1e').length};
  window.stage='done';
  return {svg:svg.outerHTML,scene:JSON.stringify({type:'excalidraw',version:2,source:'https://excalidraw.com',elements:scene,appState:{viewBackgroundColor:'#ffffff'},files:{}},null,2),report};
 };
