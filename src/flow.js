@@ -33,7 +33,23 @@ function preferredFlow(graph,config){
  const boxes=graph.els.filter(e=>graph.nodes.has(e.id));
  const nodes=new Map(boxes.map(e=>[e.id,{...e,col:e.x+e.width/2,row:e.y+e.height/2}]));
  const edges=graph.edges.map((e,i)=>({...e,id:'free-edge-'+i}));
- const plan={direction:'LR',nodes,edges,portSpacing:36,alignedPorts:true};
+ // A two-outcome LR decision has a right vertex for its aligned path
+ // and a bottom vertex for a lower branch. The branch's destination
+ // uses the LR-facing side unless it is on the same column/reverse.
+ // Geometry, not the spelling of an outcome label, determines the role.
+ const preferredSides=new Map();
+ for(const n of nodes.values()){
+  if(!isDiamond(n))continue;
+  const out=edges.filter(e=>e.from===n.id);
+  if(out.length!==2)continue;
+  const main=out.find(e=>nodes.get(e.to).row===n.row&&nodes.get(e.to).col>n.col);
+  const lower=out.find(e=>nodes.get(e.to).row>n.row);
+  if(!main||!lower)continue;
+  const target=nodes.get(lower.to);
+  preferredSides.set(main.id,['right','left']);
+  preferredSides.set(lower.id,['bottom',target.col>n.col?'left':target.col<n.col?'right':'top']);
+ }
+ const plan={direction:'LR',nodes,edges,portSpacing:36,alignedPorts:true,preferredSides};
  const title=convert(graph.els.filter(e=>e.id==='exception-title'),{regenerateIds:false});
  const prepared=new Map();
  const selected=routesFree(plan,title,routes=>{
@@ -44,35 +60,36 @@ function preferredFlow(graph,config){
   }
   const scene=convert(skeleton,{regenerateIds:false});
   const arrows=scene.filter(e=>e.type==='arrow');
-  // Native conversion may pull a top/bottom rectangle endpoint 0.5 px
-  // inside its border. Project only that subpixel discrepancy outward
-  // before placing labels; keep the native binding and assigned side.
-  const byId=new Map(scene.map(e=>[e.id,e]));
-  for(const a of arrows){
-   const ps=points(a);
-   for(const [j,id] of [[0,a.startBinding?.elementId],[ps.length-1,a.endBinding?.elementId]]){
-    const b=byId.get(id);if(!b||isDiamond(b))continue;
-    const [x,y]=ps[j],gap=Math.max(b.x-x,x-b.x-b.width,b.y-y,y-b.y-b.height);
-    if(gap>=-.01)continue;
-    const side=portOn(ps[j],b,.51,ps[j===0?1:j-1]).side;
-    if(side==='left')ps[j][0]=b.x;
-    if(side==='right')ps[j][0]=b.x+b.width;
-    if(side==='top')ps[j][1]=b.y;
-    if(side==='bottom')ps[j][1]=b.y+b.height;
+  // Native binding conversion can move an endpoint by half a pixel,
+  // including transversely at a diamond vertex. Snap to the planned
+  // orthogonal ray, keeping only the permitted outward binding gap.
+  const vectors={left:[-1,0],right:[1,0],top:[0,-1],bottom:[0,1]};
+  for(const [i,a] of arrows.entries()){
+   const ps=points(a),r=routes[i];
+   for(const [j,expected,side] of [[0,r.pts[0],r.startSide],[ps.length-1,r.pts.at(-1),r.endSide]]){
+    const [vx,vy]=vectors[side],dx=ps[j][0]-expected[0],dy=ps[j][1]-expected[1];
+    const gap=dx*vx+dy*vy,transverse=dx*vy-dy*vx;
+    if(Math.abs(gap)>.51||Math.abs(transverse)>.51)fail('Unexpected native endpoint movement: '+r.id);
+    ps[j]=[expected[0]+Math.max(0,gap)*vx,expected[1]+Math.max(0,gap)*vy];
    }
    [a.x,a.y]=ps[0];a.points=ps.map(([x,y])=>[x-a.x,y-a.y]);
    a.width=Math.max(...ps.map(p=>p[0]))-Math.min(...ps.map(p=>p[0]));
    a.height=Math.max(...ps.map(p=>p[1]))-Math.min(...ps.map(p=>p[1]));
   }
-  const layout=placeBound(scene,{peers:graph.peers,preferHorizontal:true,obstacles:title});
+  const layout=placeBound(scene,{peers:graph.peers,preferHorizontal:true,preserveEnd:true,obstacles:title});
   const final=routes.map((r,i)=>({...r,pts:points(arrows[i])}));
   const crossings=validateFreeRoutes(final,plan,title);
+  for(const r of final){
+   if(r.sideChoice!==0||!preferredSides.has(r.id))continue;
+   const p=r.pts,n=nodes.get(r.from),port=portOn(p[0],n,.51,p[1]);
+   if(Math.abs(port.offset)>.01)fail('Decision branch must leave its assigned vertex: '+r.id);
+  }
   const actualBoxes=scene.filter(e=>graph.nodes.has(e.id)&&isNodeShape(e));
   validateLabels(arrows,layout.centers,[...actualBoxes,...title]);
   prepared.set(routes,{scene,layout});
   return crossings;
  });
- return {...prepared.get(selected),sideExceptions:selected.filter(r=>r.sideChoice!==0).map(r=>({edge:r.from+'->'+r.to,start:r.startSide,end:r.endSide}))};
+ return {...prepared.get(selected),decisionVertexExceptions:selected.filter(r=>preferredSides.has(r.id)&&r.sideChoice!==0).map(r=>({edge:r.from+'->'+r.to,start:r.startSide,end:r.endSide})),sideExceptions:selected.filter(r=>r.sideChoice!==0).map(r=>({edge:r.from+'->'+r.to,start:r.startSide,end:r.endSide}))};
 }
 window.stage='idle';window.renderCalls=0;
 export const renderFlow=async(source,config)=>{
@@ -152,7 +169,7 @@ export const renderFlow=async(source,config)=>{
  document.getElementById('c').replaceChildren(svg);
  const white=addLabelBackings(svg,bound,14);
  if(white!==bound.length)fail('렌더링 후 흰 라벨 수 불일치');
- const report={sideExceptions:prepared?.sideExceptions??null,centeredPorts,nodes:boxes.length,arrows:arrows.length,boundLabels:bound.length,endpointCount:arrows.length*2,crossings,overlaps,clearanceChecks,whiteBackings:white,movedPorts:layout.movedPorts,detours:layout.rerouted,accents,coloredArrows:arrows.filter(a=>a.strokeColor!=='#1e1e1e').length};
+ const report={decisionVertexExceptions:prepared?.decisionVertexExceptions??null,sideExceptions:prepared?.sideExceptions??null,centeredPorts,nodes:boxes.length,arrows:arrows.length,boundLabels:bound.length,endpointCount:arrows.length*2,crossings,overlaps,clearanceChecks,whiteBackings:white,movedPorts:layout.movedPorts,detours:layout.rerouted,accents,coloredArrows:arrows.filter(a=>a.strokeColor!=='#1e1e1e').length};
  window.stage='done';
  return {svg:svg.outerHTML,scene:JSON.stringify({type:'excalidraw',version:2,source:'https://excalidraw.com',elements:scene,appState:{viewBackgroundColor:'#ffffff'},files:{}},null,2),report};
 };

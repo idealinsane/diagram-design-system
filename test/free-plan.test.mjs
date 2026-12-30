@@ -103,3 +103,14 @@ test('a long horizontal label expands only its affected grid interval',()=>{
  assert.equal(gap('A','B'),44);assert.ok(gap('B','C')>=180);
  assert.equal(validateFreeRoutes(routesFree(g),g),0);
 });
+test('mode-specific decision vertex preference falls back only if the bottom route is blocked',()=>{
+ const g=parseFree('flowchart LR\nD{"조건?"}\nA["주 경로"]\nB["하단"]\nD -->|예| A\nD -->|아니오| B',{positions:{D:[0,0],A:[1,0],B:[1,1]}});
+ g.preferredSides=new Map([['free-edge-0',['right','left']],['free-edge-1',['bottom','left']]]);
+ const primary=routesFree(g);
+ assert.deepEqual(primary.map(r=>[r.startSide,r.endSide,r.sideChoice]),[['right','left',0],['bottom','left',0]]);
+ const d=g.nodes.get('D'),obstacle={id:'obstacle',x:d.x+d.width/2-20,y:d.y+d.height+3,width:40,height:26};
+ const fallback=routesFree(g,[obstacle]);
+ assert.ok(fallback[1].sideChoice>0);
+ assert.equal(fallback[1].startSide,'right');
+ assert.equal(validateFreeRoutes(fallback,g,[obstacle]),0);
+});

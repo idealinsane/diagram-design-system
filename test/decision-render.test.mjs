@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {portOn,checkCenteredPorts} from '../src/port-centers.mjs';
 import {diamondLabelFits,diamondInteriorHit} from '../src/decision-shape.mjs';
+import {relation,tidy} from '../src/route-candidates.mjs';
 const cli=fileURLToPath(new URL('../cli.mjs',import.meta.url));
 const source='flowchart LR\nA["신청 접수"]\nB{"정보 존재?"}\nC["자동 심사"]\nD["결과 기록"]\nU["정보 요청"]\nA --> B\nB -->|예| C\nB -->|아니오| U\nC --> D\nU --> D';
 for(const mode of ['free','flow','hierarchy']){
@@ -39,7 +40,7 @@ for(const mode of ['free','flow','hierarchy']){
  });
 }
 
-test('flow compact: every forward decision branch and merge prefers LR ports',t=>{
+test('flow compact: decision branches use right and bottom vertices, forward targets use LR ports',t=>{
  const dir=mkdtempSync(join(tmpdir(),'dds-lr-flow-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const p=name=>join(dir,name);
  writeFileSync(p('source.mmd'),source);
@@ -51,7 +52,9 @@ test('flow compact: every forward decision branch and merge prefers LR ports',t=
  for(const a of arrows){
   const from=by.get(a.startBinding.elementId),to=by.get(a.endBinding.elementId);
   const points=a.points.map(([x,y])=>[a.x+x,a.y+y]);
-  assert.equal(portOn(points[0],from,.51,points[1]).side,'right');
+  const port=portOn(points[0],from,.51,points[1]);
+  assert.equal(port.side,a.id==='edge-2'?'bottom':'right');
+  if(a.id==='edge-1'||a.id==='edge-2')assert.equal(port.offset,0);
   assert.equal(portOn(points.at(-1),to,.51,points.at(-2)).side,'left');
   if(['edge-0','edge-1','edge-3'].includes(a.id))assert.ok(points.every(p=>p[1]===points[0][1]),'aligned main path is straight');
  }
@@ -59,4 +62,24 @@ test('flow compact: every forward decision branch and merge prefers LR ports',t=
  assert.equal(by.get('A').width,156);
  assert.ok(!checkCenteredPorts(arrows,['A','B','C','D','U'].map(id=>by.get(id))).offCenter.length);
  for(const label of ['예','아니오'])assert.ok(elements.some(e=>e.type==='text'&&e.text===label&&by.get(e.containerId)?.type==='arrow'));
+});
+
+
+test('flow compact: a recheck return shares the decision face without competing for the bottom vertex',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-tip-conflict-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const p=name=>join(dir,name);
+ writeFileSync(p('source.mmd'),source+'\nU -->|재확인| B');
+ writeFileSync(p('config.json'),JSON.stringify({main:['A','B','C','D'],spacing:'compact'}));
+ execFileSync(process.execPath,[cli,'flow',p('source.mmd'),p('config.json'),p('valid.excalidraw'),'--svg',p('valid.svg')]);
+ const {elements}=JSON.parse(readFileSync(p('valid.excalidraw'),'utf8')),by=new Map(elements.map(e=>[e.id,e]));
+ const arrows=elements.filter(e=>e.type==='arrow'&&e.startBinding&&e.endBinding);
+ const abs=a=>a.points.map(([x,y])=>[a.x+x,a.y+y]);
+ assert.equal(arrows.length,6);
+ const no=arrows.find(a=>a.startBinding.elementId==='B'&&a.endBinding.elementId==='U'),back=arrows.find(a=>a.startBinding.elementId==='U'&&a.endBinding.elementId==='B');
+ const b=by.get('B'),np=abs(no),bp=abs(back);
+ assert.deepEqual([portOn(np[0],b,.51,np[1]).side,portOn(np[0],b,.51,np[1]).offset],['bottom',0]);
+ assert.notDeepEqual(np[0],bp.at(-1));
+ for(const [i,a] of arrows.entries())for(const q of arrows.slice(i+1)){
+  const m=relation(tidy(abs(a)),tidy(abs(q)));assert.equal(m.overlap,0);assert.equal(m.crossing,0);assert.equal(m.touch,0);
+ }
 });

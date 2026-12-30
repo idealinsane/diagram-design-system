@@ -6,11 +6,12 @@ const segs=p=>p.slice(1).map((q,i)=>[p[i],q]);
 const along=(p,q,t)=>p.map((x,i)=>x+(q[i]-x)*t);
 const segBox=([a,b],m)=>rect(Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1]),m);
 const abs=e=>e.points.map(([x,y])=>[e.x+x,e.y+y]);
-function centered(p,j,t){
+function centered(p,j,t,preserveEnd=false){
  let left=p.slice(0,j+1),right=p.slice(j+1);
  const at=along(p[j],p[j+1],t);
  function add(a,head){
   if(head)a.splice(1,0,along(a[0],a[1]??at,0.5));
+  else if(preserveEnd)a.unshift(along(at,a[0],0.5));
   else if(a.length>1)a.splice(a.length-1,0,along(a.at(-2),a.at(-1),0.5));
   else a.unshift(along(at,a[0],0.5));
  }
@@ -22,7 +23,7 @@ function centered(p,j,t){
 }
 // Retain the independently placed labels as a safe fallback. Only align
 // matching edges on paired paths, never labels chosen by spelling or row.
-function alignPeerLabels(peers, runs, arrows, boxes, placed){
+function alignPeerLabels(peers, runs, arrows, boxes, placed,preserveEnd){
  const mate=new Map(peers), byEdge=new Map(), aligned=[];
  const key=(s,t)=>JSON.stringify([s,t]);
  for(const r of runs){
@@ -59,7 +60,7 @@ function alignPeerLabels(peers, runs, arrows, boxes, placed){
   if(left===undefined)continue;
   for(const r of pair){
    const {t,arrow,path,j,entry}=r;
-   const {p}=centered(path,j,(left+t.width/2-r.left)/(r.right-r.left));
+   const {p}=centered(path,j,(left+t.width/2-r.left)/(r.right-r.left),preserveEnd);
    arrow.p=p;
    arrow.e.points=p.map(([x,y])=>[x-arrow.e.x,y-arrow.e.y]);
    t.x=left;t.textAlign='left';
@@ -70,7 +71,7 @@ function alignPeerLabels(peers, runs, arrows, boxes, placed){
  return aligned;
 }
 export class LabelPlacementError extends Error {}
-export function placeBound(elements,{preferHorizontal=false,obstacles=[],peers=[]}={}){
+export function placeBound(elements,{preferHorizontal=false,preserveEnd=false,obstacles=[],peers=[]}={}){
  const arrows=new Map(elements.filter(x=>x.type==='arrow').map(e=>[e.id,{e,p:abs(e)}]));
  const boxes=elements.filter(e=>isNodeShape(e)&&e.id!=='exception-lane').map(e=>({id:e.id,b:rect(e.x,e.y,e.width,e.height,3)}));
  const labels=elements.filter(x=>x.type==='text'&&arrows.has(x.containerId)).sort((a,b)=>b.width-a.width||a.containerId.localeCompare(b.containerId,'en'));
@@ -126,7 +127,7 @@ export function placeBound(elements,{preferHorizontal=false,obstacles=[],peers=[
    for(let j=0;j<ss.length;j++){
     const [u,v]=ss[j];if(Math.hypot(v[0]-u[0],v[1]-u[1])<20)continue;
     for(const q of [0.5,0.38,0.62,0.25,0.75]){
-     const {at,p}=centered(cand.p,j,q), b=rect(at[0]-t.width/2,at[1]-t.height/2,t.width,t.height,2);
+     const {at,p}=centered(cand.p,j,q,preserveEnd), b=rect(at[0]-t.width/2,at[1]-t.height/2,t.width,t.height,2);
      if(boxes.some(x=>hit(b,x.b))||placed.some(x=>hit(b,x.b)))continue;
      if(other.some(x=>segs(x.p).some(s=>hit(b,segBox(s,3)))))continue;
      const endpoint=cand.p.at(-1), predecessor=cand.p.at(-2), len=Math.hypot(predecessor[0]-endpoint[0],predecessor[1]-endpoint[1])||1;
@@ -150,7 +151,7 @@ export function placeBound(elements,{preferHorizontal=false,obstacles=[],peers=[
   if(peers.length&&y===y2&&right>left)runs.push({t,arrow:a,path,j,entry,left,right,y});
   if(q.shift)rerouted.push({id:t.containerId,offset:q.shift});
  }
- const aligned=alignPeerLabels(peers,runs,arrows,boxes,placed);
+ const aligned=alignPeerLabels(peers,runs,arrows,boxes,placed,preserveEnd);
  return {checked:labels.length,rerouted,movedPorts,centers:placed,aligned};
 }
 

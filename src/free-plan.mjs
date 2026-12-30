@@ -198,12 +198,15 @@ function attemptRoutes(g,obstacles,options,choices){
   const h=['left','right'].includes(slot[0].side);
   slot.sort((a,b)=>(h?a.other.row-b.other.row:a.other.col-b.other.col)||a.e.id.localeCompare(b.e.id,'en'));
   require(slot.length<=7,'Too many edges on one side');
-  const step=Math.min(g.portSpacing??20,(h?slot[0].n.height:slot[0].n.width)/(slot.length+1));
-  // In a two-edge split/merge, retain a straight aligned main connection
-  // and put the secondary port on its own side. Free diagrams retain the
-  // symmetric default unless the flow caller opts in.
+  const dimension=h?slot[0].n.height:slot[0].n.width;
   const aligned=g.alignedPorts&&slot.length===2?slot.map(({n,other})=>h?n.row===other.row:n.col===other.col):[];
-  const anchor=aligned.filter(Boolean).length===1?aligned.indexOf(true):(slot.length-1)/2;
+  // A flow decision explicitly assigns its one outgoing edge per vertex.
+  // If another edge shares that face, preserve the requested vertex first.
+  const tips=slot.map(({e,k})=>k==='start'&&e.sideChoice===0&&g.preferredSides?.has(e.id));
+  const tip=tips.filter(Boolean).length===1?tips.indexOf(true):-1;
+  const anchor=tip>=0?tip:aligned.filter(Boolean).length===1?aligned.indexOf(true):(slot.length-1)/2;
+  let step=Math.min(g.portSpacing??20,dimension/(slot.length+1));
+  if(tip>=0)step=Math.min(step,(dimension/2-6)/Math.max(1,anchor,slot.length-1-anchor));
   slot.forEach(({n,side,k,e},i)=>{
    e[k]=endpoint(n,side,(i-anchor)*step);
    e[k+'Side']=side;
@@ -230,7 +233,11 @@ function attemptRoutes(g,obstacles,options,choices){
  return {routes,crossings};
 }
 export function routesFree(g,obstacles=[],validateCandidate){
- const options=g.edges.map(e=>sideOptions(g.nodes.get(e.from),g.nodes.get(e.to),g.direction));
+ const options=g.edges.map(e=>{
+  const defaults=sideOptions(g.nodes.get(e.from),g.nodes.get(e.to),g.direction);
+  const preferred=g.preferredSides?.get(e.id);
+  return preferred?[preferred,...defaults.filter(x=>x[0]!==preferred[0]||x[1]!==preferred[1])]:defaults;
+ });
  const initial=options.map(()=>0);
  const MAX_ATTEMPTS=96,MAX_CHANGES=2;
  const queue=[initial],seen=new Set([initial.join(',')]);
