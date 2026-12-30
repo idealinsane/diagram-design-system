@@ -29,3 +29,50 @@ test('nested semantic groups and no-edge diagrams are permitted',()=>{
  const g=parseFree('flowchart LR\nA["One"]\nB["Two"]\nC["Three"]',{positions:{A:[0,0],B:[1,0],C:[2,0]},groups:[{id:'outer',title:'Outer',nodes:['A','B','C']},{id:'inner',title:'Inner',nodes:['A','B']}]});
  assert.equal(g.groups[0].id,'outer');assert.equal(g.groups[1].id,'inner');assert.deepEqual(routesFree(g),[]);
 });
+
+test('TB branch uses bottom-to-top ports even if column delta equals/exceeds row delta',()=>{
+ const g=parseFree('flowchart TB\nA["Task"]\nB["Learn"]\nC["Delegate"]\nA --> B\nA --> C',{positions:{A:[2,0],B:[0,1],C:[4,1]}});
+ const routes=routesFree(g);
+ assert.deepEqual(routes.map(r=>[r.startSide,r.endSide,r.sideChoice]),[['bottom','top',0],['bottom','top',0]]);
+ assert.equal(routes[0].pts[0][1],routes[1].pts[0][1]);assert.notEqual(routes[0].pts[0][0],routes[1].pts[0][0]);
+ assert.equal(validateFreeRoutes(routes,g),0);
+ assert.deepEqual(routesFree(g),routes);
+});
+test('LR uses horizontal ports even when row delta is greater; real reverse and lateral edges preserve direction',()=>{
+ for(const [direction,from,to,expected] of [
+  ['LR',[0,0],[1,3],['right','left']],
+  ['LR',[1,3],[0,0],['left','right']],
+  ['LR',[0,2],[0,0],['top','bottom']],
+  ['TB',[1,3],[0,0],['top','bottom']],
+  ['TB',[0,0],[2,0],['right','left']]
+ ]){
+  const g=parseFree('flowchart '+direction+'\nA["A"]\nB["B"]\nA --> B',{positions:{A:from,B:to}});
+  const [r]=routesFree(g);assert.deepEqual([r.startSide,r.endSide],expected);
+  assert.equal(r.from,'A');assert.equal(r.to,'B');assert.equal(r.sideChoice,0);
+ }
+});
+test('an unobstructed preferred-axis detour retains the axis; a blocked primary port permits a side exception',()=>{
+ const g=parseFree('flowchart TB\nA["A"]\nB["B"]\nC["Obstacle"]\nA --> B',{positions:{A:[0,0],B:[0,2],C:[0,1]}});
+ const [r]=routesFree(g);assert.equal(r.sideChoice,0);assert.equal(r.startSide,'bottom');assert.ok(r.pts.length>2);
+ const h=parseFree('flowchart TB\nA["A"]\nB["B"]\nA --> B',{positions:{A:[0,0],B:[1,1]}});
+ const a=h.nodes.get('A'),block={id:'heading',x:a.x+50,y:a.y+a.height+4,width:56,height:24};
+ const route=routesFree(h,[block]);assert.equal(route[0].sideChoice,1);assert.deepEqual([route[0].startSide,route[0].endSide],['right','left']);
+ assert.equal(validateFreeRoutes(route,h,[block]),0);assert.deepEqual(routesFree(h,[block]),route);
+});
+test('actual native-label validation failure may trigger exception, but valid preferred path is never replaced just for length',()=>{
+ const g=parseFree('flowchart TB\nA["A"]\nB["B"]\nA -->|condition| B',{positions:{A:[0,0],B:[2,1]}});
+ let called=0;
+ const r=routesFree(g,[],routes=>{called++;return 0;});
+ assert.equal(called,1);assert.equal(r[0].sideChoice,0);
+ const fallback=routesFree(g,[],routes=>{if(!routes[0].sideChoice)throw Error('Label collision: free-edge-0');return 0;});
+ assert.equal(fallback[0].sideChoice,1);
+ assert.throws(()=>routesFree(g,[],()=>{throw Error('Unresolvable label collision');}),/No valid route assignment/);
+});
+test('crossed diagonal branches may change two side assignments only after preferred geometry is ambiguous',()=>{
+ const g=parseFree('flowchart TB\nA["A"]\nB["B"]\nC["C"]\nD["D"]\nA --> D\nB --> C',{positions:{A:[0,0],B:[2,0],C:[0,2],D:[2,2]}});
+ assert.throws(()=>routesFree(g,[],rs=>{if(rs.some(r=>r.sideChoice))throw Error('No side exception');}),/Ambiguous edge overlap/);
+ const routes=routesFree(g);
+ assert.deepEqual(routes.map(r=>[r.from,r.to,r.sideChoice]),[['A','D',1],['B','C',1]]);
+ assert.equal(validateFreeRoutes(routes,g),0);
+ assert.deepEqual(routesFree(g),routes);
+});

@@ -16,7 +16,8 @@ const grid = value => Array.isArray(value) && value.length===2 && value.every(v=
 export function parseFree(source, config) {
  require(only(config,['positions','groups','dashed','emphasis','title']), 'Unknown free setting');
  const lines=source.split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith('%%'));
- require(/^flowchart (LR|TB)$/.test(lines.shift()??''),'Expected flowchart LR or TB');
+ const heading=lines.shift()??'', direction=heading.match(/^flowchart (LR|TB)$/)?.[1];
+ require(direction,'Expected flowchart LR or TB');
  const nodes=new Map(),edges=[];
  for(const line of lines){
   let m=line.match(/^([A-Za-z_]\w*)\["([^"\n]+)"\]$/);
@@ -71,7 +72,7 @@ export function parseFree(source, config) {
  }
  for(const a of gs)for(const b of gs)if(a!==b&&!subset(a,b)&&!subset(b,a))require(!intersects(a,b),'Group frames overlap: '+a.id+' / '+b.id);
  if(config.title!==undefined)require(clean(config.title),'Invalid title');
- return {nodes,edges,groups:gs.reverse(),title:config.title};
+ return {direction,nodes,edges,groups:gs.reverse(),title:config.title};
 }
 
 const vectors={left:[-1,0],right:[1,0],top:[0,-1],bottom:[0,1]};
@@ -84,17 +85,26 @@ function endpoint(n,side,delta){
  const [x,y]=center(n);
  return side==='left'?[n.x,y+delta]:side==='right'?[n.x+n.width,y+delta]:side==='top'?[x+delta,n.y]:[x+delta,n.y+n.height];
 }
-function sides(a,b){
+// The Mermaid direction is a preferred axis, not a prohibition on real
+// reverse/lateral edges. Prefer that axis whenever the edge changes rank.
+function sideOptions(a,b,direction){
  const dx=b.col-a.col,dy=b.row-a.row;
- if(dx!==0&&(dy===0||Math.abs(dx)>=Math.abs(dy)))return dx>0?['right','left']:['left','right'];
- return dy>0?['bottom','top']:['top','bottom'];
+ const horizontal=dx===0?null:dx>0?['right','left']:['left','right'];
+ const vertical=dy===0?null:dy>0?['bottom','top']:['top','bottom'];
+ const options=(direction==='TB'?[vertical,horizontal]:[horizontal,vertical]).filter(Boolean);
+ if(!horizontal)options.push(['left','left'],['right','right']);
+ if(!vertical)options.push(['top','top'],['bottom','bottom']);
+ return options;
 }
 const uniqueSorted = arr=>[...new Set(arr)].sort((a,b)=>a-b);
-export function routesFree(g,obstacles=[]){
+function attemptRoutes(g,obstacles,options,choices){
+ // Port counts and offsets depend on the complete assignment; a fallback
+ // must recompute all ports rather than move one endpoint after routing.
  const boxes=[...g.nodes.values()],slots=new Map();
- for(const e of g.edges){
+ const edges=g.edges.map((e,i)=>({...e,sideChoice:choices[i]}));
+ for(const [i,e] of edges.entries()){
   const a=g.nodes.get(e.from),b=g.nodes.get(e.to);
-  const [s,t]=sides(a,b);
+  const [s,t]=options[i][choices[i]];
   for(const [n,other,side,k] of [[a,b,s,'start'],[b,a,t,'end']]){
    const key=n.id+':'+side,slot=slots.get(key)??[];
    slot.push({n,other,side,k,e});slots.set(key,slot);
@@ -112,7 +122,7 @@ export function routesFree(g,obstacles=[]){
  }
  const cx=uniqueSorted(boxes.flatMap(n=>[n.x-42,n.x+n.width+42]));
  const cy=uniqueSorted(boxes.flatMap(n=>[n.y-42,n.y+n.height+42]));
- const plans=g.edges.map(e=>{
+ const plans=edges.map(e=>{
   const p=e.start,q=e.end,p1=add(p,vectors[e.startSide],24),q1=add(q,vectors[e.endSide],24);
   const inner=[];
   if(p1[0]===q1[0]||p1[1]===q1[1])inner.push([p1,q1]);
@@ -127,8 +137,55 @@ export function routesFree(g,obstacles=[]){
  });
  const routes=optimizeRoutes(plans,[...boxes,...obstacles]);
  // A shared segment or an ambiguous tee is not a valid drawing of independent edges.
- validateFreeRoutes(routes,g,obstacles);
- return routes;
+ const crossings=validateFreeRoutes(routes,g,obstacles);
+ return {routes,crossings};
+}
+export function routesFree(g,obstacles=[],validateCandidate){
+ const options=g.edges.map(e=>sideOptions(g.nodes.get(e.from),g.nodes.get(e.to),g.direction));
+ const initial=options.map(()=>0);
+ const MAX_ATTEMPTS=96,MAX_CHANGES=2;
+ const queue=[initial],seen=new Set([initial.join(',')]);
+ let best=null,firstError=null,attempts=0;
+ while(queue.length&&attempts<MAX_ATTEMPTS){
+  const choices=queue.shift();attempts++;
+  const changes=choices.filter(Boolean).length;
+  let candidate, failure;
+  try{
+   candidate=attemptRoutes(g,obstacles,options,choices);
+   // Optional caller-side validation (e.g. actual rendered label geometry)
+   // can reject the candidate or report its final crossing count.
+   if(validateCandidate){
+    const actual=validateCandidate(candidate.routes);
+    if(Number.isSafeInteger(actual)&&actual>=0)candidate.crossings=actual;
+   }
+   candidate.changes=changes;
+   if(!best||candidate.crossings<best.crossings||(candidate.crossings===best.crossings&&changes<best.changes))best=candidate;
+   // BFS tries fewer exceptions first; zero-crossing primary returns immediately.
+   if(candidate.crossings===0)return candidate.routes;
+  }catch(e){failure=e;firstError??=e;}
+  if(changes===MAX_CHANGES)continue;
+  // Prefer edges implicated by the actual collision. Search is finite and
+  // never accepts side changes merely because they shorten a valid route.
+  const impacted=new Set();
+  if(candidate?.routes){
+   for(const [i,r] of candidate.routes.entries())for(const [j,q] of candidate.routes.entries()){
+    if(j<=i)continue;
+    const m=relation(r.pts,q.pts);
+    if(m.crossing||m.overlap||m.touch){impacted.add(i);impacted.add(j);}
+   }
+  }
+  if(failure)for(const m of String(failure.message).matchAll(/free-edge-(\d+)/g))impacted.add(Number(m[1]));
+  const order=options.map((_,i)=>i).sort((a,b)=>Number(impacted.has(b))-Number(impacted.has(a))||a-b);
+  for(const i of order){
+   if(choices[i]!==0)continue;
+   for(let j=1;j<options[i].length;j++){
+    const next=choices.slice();next[i]=j;const key=next.join(',');
+    if(!seen.has(key)&&seen.size<MAX_ATTEMPTS){seen.add(key);queue.push(next);}
+   }
+  }
+ }
+ if(best)return best.routes;
+ fail('No valid route assignment after '+attempts+' attempts: '+(firstError?.message??'unknown conflict'));
 }
 export function validateFreeRoutes(routes,g,obstacles=[]){
  const boxes=[...g.nodes.values()];
@@ -137,6 +194,7 @@ export function validateFreeRoutes(routes,g,obstacles=[]){
   require(p.length>=2&&segments(p).every(([[a,b],[x,y]])=>a===x||b===y),'Non-orthogonal route: '+r.id);
   for(const [id,a,b] of [[r.from,p[0],p[1]],[r.to,p.at(-1),p.at(-2)]]){
    const n=g.nodes.get(id),side=portOn(a,n).side,v=vectors[side];
+   require(side===(id===r.from?r.startSide:r.endSide),'Route changed its assigned side: '+r.id);
    require((b[0]-a[0])*v[0]+(b[1]-a[1])*v[1]>0,'Route must face outward: '+r.id);
    require(!routeHits(p,{...n,x:n.x+1,y:n.y+1,width:n.width-2,height:n.height-2}),'Route reenters endpoint: '+r.id);
   }
