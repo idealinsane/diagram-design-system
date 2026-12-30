@@ -76,3 +76,30 @@ test('crossed diagonal branches may change two side assignments only after prefe
  assert.equal(validateFreeRoutes(routes,g),0);
  assert.deepEqual(routesFree(g),routes);
 });
+test('compact spacing shortens unlabeled edges, reserves actual label width and preserves the standard grid',()=>{
+ const graph='flowchart LR\nA["Input"]\nB["Output"]\nA --> B',cfg={positions:{A:[0,0],B:[1,0]}};
+ const std=parseFree(graph,cfg), compact=parseFree(graph,{...cfg,spacing:'compact'});
+ const gap=g=>g.nodes.get('B').x-(g.nodes.get('A').x+g.nodes.get('A').width);
+ assert.equal(gap(std),184);assert.equal(gap(compact),44);
+ const labeled=parseFree(graph.replace('A --> B','A -->|long label| B'),{...cfg,spacing:'compact'},{measureLabel:()=>120});
+ assert.ok(gap(labeled)>=150);assert.equal(validateFreeRoutes(routesFree(labeled),labeled),0);
+ assert.deepEqual(parseFree(graph,{...cfg,spacing:'standard'}),std);
+});
+test('compact vertical gaps are 32 without text, wider for text and group boundaries',()=>{
+ const graph='flowchart TB\nA["Input"]\nB["Output"]\nC["Result"]\nA --> B\nB --> C';
+ const cfg={positions:{A:[0,0],B:[0,1],C:[0,2]},spacing:'compact'};
+ const gap=(g,a,b)=>g.nodes.get(b).y-(g.nodes.get(a).y+g.nodes.get(a).height);
+ const unlabeled=parseFree(graph,cfg),labeled=parseFree(graph.replace('A --> B','A -->|condition| B'),cfg);
+ assert.equal(gap(unlabeled,'A','B'),32);
+ assert.equal(gap(labeled,'A','B'),56);assert.equal(gap(labeled,'B','C'),32);
+ const grouped=parseFree(graph,{...cfg,groups:[{id:'scope',title:'Section',nodes:['B','C']}]});
+ assert.ok(gap(grouped,'A','B')>=74);assert.equal(gap(grouped,'B','C'),32);
+ assert.equal(validateFreeRoutes(routesFree(grouped),grouped),0);
+});
+test('a long horizontal label expands only its affected grid interval',()=>{
+ const src='flowchart LR\nA["A"]\nB["B"]\nC["C"]\nA --> B\nB -->|long label| C';
+ const g=parseFree(src,{positions:{A:[0,0],B:[1,0],C:[2,0]},spacing:'compact'},{measureLabel:()=>150});
+ const gap=(a,b)=>g.nodes.get(b).x-(g.nodes.get(a).x+g.nodes.get(a).width);
+ assert.equal(gap('A','B'),44);assert.ok(gap('B','C')>=180);
+ assert.equal(validateFreeRoutes(routesFree(g),g),0);
+});

@@ -66,3 +66,18 @@ test('TB alternate port is used when the primary would cover a real group headin
  assert.ok(Math.abs(inner.y+inner.points[0][1]-(b.y+b.height))<=.51);
  assert.ok(Math.abs(inner.y+inner.points.at(-1)[1]-c.y)<=.51);
 });
+test('compact CLI shortens unlabeled runs and expands only the intervals required by actual bound labels',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-compact-gaps-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const p=n=>join(dir,n);
+ const graph='flowchart TB\nA["Input"]\nB["Step"]\nC["Result"]\nD["Other"]\nE["Work"]\nF["End"]\nA --> B\nB -->|검증| C\nD --> E\nE -->|자동화 결과를 독립적으로 검증| F';
+ writeFileSync(p('source.mmd'),graph);
+ writeFileSync(p('config.json'),JSON.stringify({positions:{A:[0,0],B:[0,1],C:[0,2],D:[0,3],E:[1,3],F:[2,3]},spacing:'compact'}));
+ execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8')),by=new Map(elements.map(e=>[e.id,e]));
+ const gap=(a,b,axis)=>axis==='x'?by.get(b).x-(by.get(a).x+by.get(a).width):by.get(b).y-(by.get(a).y+by.get(a).height);
+ assert.equal(gap('A','B','y'),32);assert.ok(gap('B','C','y')>=56);
+ assert.equal(gap('D','E','x'),44);
+ const a=by.get('free-edge-3'),label=elements.find(e=>e.type==='text'&&e.containerId===a.id);
+ assert.equal(label.text,'자동화 결과를 독립적으로 검증');assert.ok(gap('E','F','x')>=label.width+29);
+ assert.ok(a.boundElements.some(e=>e.id===label.id));
+ for(const id of ['A','B','C','D','E','F']){assert.equal(by.get(id).width,156);assert.equal(by.get(id).height,83);}
+});

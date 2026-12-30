@@ -11,8 +11,10 @@ const equalText=(a,b)=>a.replace(/\n/g,' ')===b;
 const style={roughness:0,fillStyle:'solid',strokeColor:ink,strokeWidth:1.6,backgroundColor:'#ffffff',roundness:null};
 
 export async function renderFree(source,config){
- const graph=parseFree(source,config),{nodes,edges,groups,title}=graph;
- mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);await document.fonts.ready;
+ await document.fonts.ready;
+ const measureLabel=value=>Math.ceil(convert([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].width);
+ const graph=parseFree(source,config,{measureLabel}),{nodes,edges,groups,title}=graph;
+ mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);
  const skeleton=[],obstacles=[],texts=new Map();
  const measure=(value,size=17)=>convert([{type:'text',id:'width-probe',x:0,y:0,text:value,fontSize:size,fontFamily:6}],{regenerateIds:false})[0];
  const box=n=>({...style,type:n.type,id:n.id,x:n.x,y:n.y,width:n.width,height:n.height,strokeColor:colors[n.emphasis]??ink,strokeWidth:n.emphasis?2.5:1.6});

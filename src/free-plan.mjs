@@ -13,8 +13,79 @@ export const W=156,H=83;
 const X=340,Y=212;
 const grid = value => Array.isArray(value) && value.length===2 && value.every(v=>typeof v==='number'&&Number.isSafeInteger(v*2)&&v>=0&&v<=16);
 
-export function parseFree(source, config) {
- require(only(config,['positions','groups','dashed','emphasis','title']), 'Unknown free setting');
+// For compact diagrams, retain the author's logical ranks and center
+// alignment, but derive spacing from shape dimensions and actual text width.
+// The standard grid remains unchanged for existing inputs.
+const defaultLabelWidth=s=>Math.ceil([...s].reduce((w,c)=>w+(/[\u2e80-\uffff]/u.test(c)?14:c===' '?4:8),0));
+const BASE_GAP=32;
+function arrangeCompact(nodes,edges,rawGroups,direction,measureLabel){
+ const ns=[...nodes.values()], groups=(Array.isArray(rawGroups)?rawGroups:[])
+  .filter(g=>object(g)&&Array.isArray(g.nodes)&&g.nodes.length&&g.nodes.every(id=>nodes.has(id)))
+  .map(g=>({members:new Set(g.nodes),minRow:Math.min(...g.nodes.map(id=>nodes.get(id).row)),maxRow:Math.max(...g.nodes.map(id=>nodes.get(id).row))}));
+ const membership=n=>groups.filter(g=>g.members.has(n.id));
+ const distinctMargins=(a,b)=>18*(membership(a).filter(g=>!g.members.has(b.id)).length+membership(b).filter(g=>!g.members.has(a.id)).length);
+ const pitches=Array(16).fill(200);
+ // Grow only the grid intervals crossed by a constraint. Interpolation
+ // keeps a half-column exactly centered even if other columns are wider.
+ const span=(a,b)=>pitches.map((_,i)=>Math.max(0,Math.min(Math.max(a,b),i+1)-Math.max(Math.min(a,b),i)));
+ const xAt=col=>span(0,col).reduce((sum,k,i)=>sum+k*pitches[i],0);
+ const ensure=(a,b,minimum)=>{
+  if(a===b)return;
+  const weights=span(a,b),current=weights.reduce((sum,k,i)=>sum+k*pitches[i],0);
+  if(current>=minimum)return;
+  const extra=Math.ceil((minimum-current)/Math.abs(b-a)/2)*2;
+  weights.forEach((k,i)=>{if(k)pitches[i]+=extra;});
+ };
+ // Only same-row nodes actually need the same horizontal clearance.
+ // A decision on a half column between lower branches need not reserve
+ // its full width in both branch lanes.
+ for(const [i,a] of ns.entries())for(const b of ns.slice(i+1))if(a.row===b.row&&a.col!==b.col)
+  ensure(a.col,b.col,a.width/2+b.width/2+BASE_GAP+distinctMargins(a,b));
+ for(const e of edges){
+  const a=nodes.get(e.from),b=nodes.get(e.to),dx=Math.abs(a.col-b.col);
+  const label=e.label?Math.ceil(measureLabel(e.label)):0;
+  require(Number.isFinite(label)&&label>=0,'Invalid edge label measurement: '+e.id);
+  if(!dx){
+   // Bound vertical labels are horizontal text. Reserve clearance from
+   // other occupied lanes within the edge's row interval.
+   if(label)for(const n of ns){
+    const delta=Math.abs(n.col-a.col);
+    if(delta&&n.row>=Math.min(a.row,b.row)&&n.row<=Math.max(a.row,b.row))
+     ensure(a.col,n.col,label/2+n.width/2+12);
+   }
+   continue;
+  }
+  if(a.row===b.row||direction==='LR')
+   ensure(a.col,b.col,a.width/2+b.width/2+Math.max(BASE_GAP,label?label+30:BASE_GAP)+distinctMargins(a,b));
+  else if(label)
+   ensure(a.col,b.col,label+48);
+ }
+ const ranks=[...new Set(ns.map(n=>n.row))].sort((a,b)=>a-b), centers=new Map();
+ const rowNodes=r=>ns.filter(n=>n.row===r);
+ const dimension=r=>Math.max(...rowNodes(r).map(n=>n.height/2));
+ const groupedMargin=(r,start)=>Math.max(0,...rowNodes(r).map(n=>membership(n).filter(g=>(start?g.minRow:g.maxRow)===r).length*(start?42:18)));
+ const width=ns.map(n=>xAt(n.col)+n.width/2);
+ if(Math.max(...width)>32000)fail('Compact horizontal extent exceeds supported range');
+ centers.set(ranks[0],80+H/2+ranks[0]*Y);
+ for(let i=1;i<ranks.length;i++){
+  const before=ranks[i-1],after=ranks[i];
+  const crossing=edges.filter(e=>{const a=nodes.get(e.from).row,b=nodes.get(e.to).row;return Math.min(a,b)<=before&&Math.max(a,b)>=after;});
+  let gap=BASE_GAP;
+  if(crossing.some(e=>e.label))gap=Math.max(gap,56);
+  if(crossing.some(e=>nodes.get(e.from).col!==nodes.get(e.to).col))gap=Math.max(gap,56);
+  // Reserve actual group title/bottom padding at the rank boundary.
+  const groupGap=groupedMargin(before,false)+groupedMargin(after,true);
+  gap+=groupGap+Math.max(0,after-before-1)*BASE_GAP;
+  centers.set(after,centers.get(before)+dimension(before)+dimension(after)+gap);
+ }
+ for(const n of ns){
+  n.x=48+W/2+xAt(n.col)-n.width/2;
+  n.y=centers.get(n.row)-n.height/2;
+ }
+}
+export function parseFree(source, config,{measureLabel=defaultLabelWidth}={}) {
+ require(only(config,['positions','groups','dashed','emphasis','title','spacing']), 'Unknown free setting');
+ require(config.spacing===undefined||['standard','compact'].includes(config.spacing),'Invalid spacing mode');
  const lines=source.split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith('%%'));
  const heading=lines.shift()??'', direction=heading.match(/^flowchart (LR|TB)$/)?.[1];
  require(direction,'Expected flowchart LR or TB');
@@ -45,6 +116,7 @@ export function parseFree(source, config) {
   const width=isDiamond(n)?DECISION_WIDTH:W,height=isDiamond(n)?DECISION_HEIGHT:H;
   Object.assign(n,{x:48+c*X+(W-width)/2,y:80+r*Y+(H-height)/2,width,height,col:c,row:r});
  }
+ if(config.spacing==='compact')arrangeCompact(nodes,edges,config.groups,direction,measureLabel);
  // Half-grid steps let a decision center itself between two adjacent
  // branch columns without inserting a completely empty column. Keep the
  // actual shapes apart (including larger decisions), not merely grid cells.
