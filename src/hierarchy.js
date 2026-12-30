@@ -1,3 +1,4 @@
+import {checkSpacing,columnCenters} from './compact-spacing.mjs';
 import {isDiamond,diamondLabelFits,diamondInteriorHit,projectDiamondEnds,validateDecisionBranches,DECISION_WIDTH,DECISION_HEIGHT} from './decision-shape.mjs';
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as cvt,exportToSvg} from '@excalidraw/excalidraw';
@@ -84,7 +85,9 @@ function draw(t){if(!t.g)return;const {id,title}=t.g,[x,y,r,b]=t.bbox;
  text('title-'+id,x+8,y+4,title,t.depth===1?21:16,I);headings.push('title-'+id);
  t.kids.forEach(draw);
 }
-export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
+export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub,spacing})=>{
+ const compact=checkSpacing(spacing);
+ const measureLabel=value=>cvt([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:16,fontFamily:6}],{regenerateIds:false})[0].width;
  pool.length=0;headings.length=0;
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});
  await mermaid.parse(src);
@@ -94,13 +97,13 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
  const transitions=links.filter(e=>owner.get(e.a)!==owner.get(e.b));
  insist(transitions.length===phases.length-1,'Invalid phase transitions');
  text('overview-title',44,14,'전체 흐름',25);
- const ow=238,gap=58;
+ const ow=238,gap=compact?32:58;
  for(const [i,g] of phases.entries()){
    const x=44+i*(ow+gap);
    rect('overview-'+g.id,x,56,ow,55,{label:`0${i+1}  ${g.name}`,color:'#c6c6c6',fill:'#f5f5f5'});
    if(i)arrow('overview-arrow-'+i,[[x-gap+6,83.5],[x-6,83.5]]);
  }
- let top=158,maxDepth=0, local=0;
+ let top=compact?135:158,maxDepth=0, local=0;
  const phaseFrames=[], alignedPairs=[];
  for(const [i,g] of phases.entries()){
    const main=main_path.filter(n=>owner.get(n)===g.id), alt=g.nodes.filter(n=>!main.includes(n)), inside=links.filter(e=>owner.get(e.a)===g.id&&owner.get(e.b)===g.id);
@@ -110,7 +113,9 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
    insist(fork.split!=null&&fork.join!=null,'Branch must leave and rejoin the main path in '+g.id);
    const first=fork.lane[0],last=fork.lane.at(-1);
    for(const [m,n] of fork.pairs)alignedPairs.push([fork.top[m],fork.lane[n]]);
-   const positions=new Map(g.nodes.map(n=>[n,[92+grid.cols.get(n)*S,main.includes(n)?0:185]]));
+   const centers=compact?columnCenters(grid.cols,id=>decisions.has(id)?DECISION_WIDTH:W,inside.map(e=>({from:e.a,to:e.b,label:e.label})),measureLabel,{baseGap:52}):null;
+   const nested=sub[g.id].some(x=>typeof x!=='string');
+   const positions=new Map(g.nodes.map(n=>[n,[92+(centers?centers.get(n):grid.cols.get(n)*S),main.includes(n)?0:compact&&!nested?155:185]]));
    const seen=new Set(),root={id:g.id,title:`0${i+1}  ${g.name}`,items:sub[g.id]};
    const pilot=tree(root,positions,seen,1,decisions);insist(seen.size===g.nodes.length,'Unmapped child');
    const shift=top-pilot.bbox[1]+30;
@@ -139,7 +144,7 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
    top=bottom+6;
  }
  // Let long branches expand the canvas without clipping the last column.
- const right=Math.max(1170,...phaseFrames.map(f=>f.x+f.width+6));
+ const right=Math.max(compact?0:1170,...phaseFrames.map(f=>f.x+f.width+6));
  for(const f of phaseFrames)f.width=right-f.x;
  const scene=cvt(pool,{regenerateIds:false}), by=new Map(scene.map(x=>[x.id,x]));
  for(const [a,b] of alignedPairs)insist(by.get(a).x+by.get(a).width/2===by.get(b).x+by.get(b).width/2,'Unaligned peers '+a+' / '+b);

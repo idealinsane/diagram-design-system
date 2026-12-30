@@ -1,3 +1,4 @@
+import {checkSpacing,sequenceCenters} from './compact-spacing.mjs';
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as cvt, exportToSvg} from '@excalidraw/excalidraw';
 import {parseSequence} from './sequence.js';
@@ -10,7 +11,15 @@ export const renderSequence=async(source,config)=>{
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);
  const data=parseSequence(source);
  const {messages:roles,order}=sequenceLayout(data.actors,config);
- const roleChecks=checkMessageRoles(data.events,roles), positions=new Map(order.map((k,i)=>[k,X+i*S]));
+ const roleChecks=checkMessageRoles(data.events,roles), compact=checkSpacing(Array.isArray(config)?undefined:config.spacing);
+ const measureLabel=value=>cvt([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:17,fontFamily:6}],{regenerateIds:false})[0].width;
+ const spans=data.blocks.map(b=>{
+  const events=data.events.slice(b.start,b.end),ids=events.filter(e=>e.type==='msg').flatMap(e=>[e.from,e.to]).sort((a,b)=>order.indexOf(a)-order.indexOf(b));
+  const width=Math.max(0,...events.filter(e=>e.type==='alt'||e.type==='else').map(e=>[...(e.type==='alt'?'조건 · ':'또는 · ')+e.text].reduce((n,c)=>n+(c===' '?5:16),23)));
+  return {from:ids[0],to:ids.at(-1),width:width-54};
+ });
+ const dynamic=compact?sequenceCenters(order,data.events.filter(e=>e.type==='msg'),measureLabel,{spans}):null;
+ const positions=dynamic?.positions??new Map(order.map((k,i)=>[k,X+i*S]));
  let y=102;
  const marks=data.events.map(e=>{const now=y;y+=e.type==='msg'?48:e.type==='end'?24:35;return now;});
  const skeleton=[];
@@ -43,7 +52,7 @@ export const renderSequence=async(source,config)=>{
    const x=ax+sign*2,end=bx-sign*3, middle=(ax+bx)/2;
    // Only an even number of gaps puts the midpoint on a lifeline.
    const gaps=Math.abs(bx-ax)/S;
-   const cx=gaps%2===0?middle+sign*S/2:middle;
+   const cx=dynamic?dynamic.labelCenter(e.from,e.to):gaps%2===0?middle+sign*S/2:middle;
    const id='message-'+i;
    messages.push({...e,id,x,end,cx,y:marks[i]});
    skeleton.push({id,type:'arrow',x,y:marks[i],points:[[0,0],[cx-x,0],[end-x,0]],strokeColor:K,strokeStyle:e.dashed?'dashed':'solid',strokeWidth:1.8,roughness:0,endArrowhead:'arrow',label:{text:e.text,fontSize:17,fontFamily:6,strokeColor:K}});
@@ -54,6 +63,7 @@ export const renderSequence=async(source,config)=>{
   const a=byId.get(m.id), l=els.find(e=>e.type==='text'&&e.containerId===m.id);
   if(!a||a.startArrowhead||a.endArrowhead!=='arrow'||Math.sign(a.points.at(-1)[0])!==Math.sign(m.end-m.x))throw Error('메시지 방향 불일치: '+m.text);
   if(!l||!a.boundElements?.some(e=>e.id===l.id)||l.text!==m.text||l.strokeColor!==K||a.strokeStyle!==(m.dashed?'dashed':'solid'))throw Error('메시지 저장 불일치: '+m.text);
+  if(compact&&Math.abs(m.end-m.cx)-l.width/2<23)throw Error('메시지 라벨과 화살촉 간격 부족: '+m.text);
   if(l.width/2+9>=Math.min(...[...positions.values()].map(x=>Math.abs(x-m.cx))))throw Error('메시지 라벨이 참가자 세로선에 닿음: '+m.text);
  }
  const svg=await exportToSvg({elements:els,files:{},appState:{viewBackgroundColor:'#ffffff',exportBackground:true},exportPadding:17,skipInliningFonts:true});

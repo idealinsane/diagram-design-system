@@ -1,6 +1,7 @@
 import {isDiamond,projectDiamondEnds,diamondInteriorHit,validateDecisionBranches,DECISION_WIDTH,DECISION_HEIGHT} from './decision-shape.mjs';
 import {centerSinglePorts,portOn} from "./port-centers.mjs";
 import {optimizeRoutes,tidy} from "./route-candidates.mjs";
+import {columnCenters} from './compact-spacing.mjs';
 import {branchColumns} from './branch-columns.mjs';
 export function relayout(source, options = {}) {
  const nodes=new Map(), decisions=new Set(),edges=[];let main=[];
@@ -15,24 +16,29 @@ export function relayout(source, options = {}) {
  }
  if(!main.length||new Set(main).size!==main.length||main.some(x=>!nodes.has(x))||edges.some(e=>!nodes.has(e.from)||!nodes.has(e.to))) throw Error("Invalid graph");
  validateDecisionBranches(decisions,edges);
- const W=156,H=options.mainHeight??52,XH=options.otherHeight??52,S=266, delta=H-52,Y=266+delta, ink="#1e1e1e", gray="#8e8e8e",blue="#1864ab",red="#c92a2a";
+ const W=156,H=options.mainHeight??52,XH=options.otherHeight??52,S=266, delta=H-52,compact=options.spacing==='compact',crossLane=edges.filter(e=>main.includes(e.from)!==main.includes(e.to)).length,shrink=compact&&crossLane<=4?30:0,Y=266+delta-shrink, ink="#1e1e1e", gray="#8e8e8e",blue="#1864ab",red="#c92a2a";
  const pos=new Map(), els=[], mainSet=new Set(main);
  const tone={blue,red}; const accents=options.emphasis??{nodes:{},edges:{}};
  const off=[...nodes.keys()].filter(id=>!mainSet.has(id));
  const grid=branchColumns(main,off,edges,options.column_pairs);
  if(!grid&&options.column_pairs?.length)throw Error('Cannot align ambiguous secondary paths; use disjoint linear branches');
- for(const [i,id] of main.entries())pos.set(id,[38+(grid?.cols.get(id)??i)*S,52]);
+ const cols=new Map();
+ for(const [i,id] of main.entries()){const col=grid?.cols.get(id)??i;cols.set(id,col);pos.set(id,[38+col*S,52]);}
  let prev=-1;
  for(const id of off){
   const parents=edges.filter(e=>e.to===id&&mainSet.has(e.from));
   const legacy=parents.length?Math.min(...parents.map(e=>main.indexOf(e.from))):prev+1;
   const place=grid?.cols.get(id)??Math.max(legacy,prev+1);
-  prev=place;pos.set(id,[38+place*S,Y]);
+  prev=place;cols.set(id,place);pos.set(id,[38+place*S,Y]);
+ }
+ if(compact){
+  const centers=columnCenters(cols,id=>decisions.has(id)?DECISION_WIDTH:W,edges,options.measureLabel);
+  for(const [id,p] of pos)p[0]=38+centers.get(id);
  }
  if(off.length){
   const last=Math.max(...[...pos].map(([id,p])=>p[0]+W+(decisions.has(id)?(DECISION_WIDTH-W)/2:0)));
-  const bottomW=Math.max(last-21+(off.some(id=>decisions.has(id))?24:0),off.length*S+28);
-  els.push({type:"rectangle",id:"exception-lane",x:18,y:178+delta,width:bottomW,height:165+XH-52,strokeColor:"#ececec",backgroundColor:"#f9f9f9",fillStyle:"solid",roughness:0,strokeWidth:1});
+  const bottomW=Math.max(last-21+(off.some(id=>decisions.has(id))?24:0),compact?170:off.length*S+28);
+  els.push({type:"rectangle",id:"exception-lane",x:18,y:178+delta,width:bottomW,height:165+XH-52-shrink,strokeColor:"#ececec",backgroundColor:"#f9f9f9",fillStyle:"solid",roughness:0,strokeWidth:1});
   els.push({type:"text",id:"exception-title",x:39,y:190+delta,text:"분기 · 대안",fontSize:17,fontFamily:6,strokeColor:"#6b6b6b",roughness:0});
  }
  for(const [id,label] of nodes) {
@@ -40,7 +46,7 @@ export function relayout(source, options = {}) {
   const baseHeight=primary?H:XH,diamond=decisions.has(id), width=diamond?DECISION_WIDTH:W,height=diamond?DECISION_HEIGHT:baseHeight;
   els.push({type:diamond?"diamond":"rectangle",id,x:x+(W-width)/2,y:y+(baseHeight-height)/2,width,height,strokeColor:tone[accents.nodes[id]]??ink,backgroundColor:"#ffffff",fillStyle:"solid",roughness:0,strokeWidth:accents.nodes[id]?2.5:1.6,label:{text:options.nodeDisplay?.get(id)??label,fontSize:18,fontFamily:6,strokeColor:ink}});
  }
- const nports=new Map(), routeY={down:139+delta,up:226+delta,off:362+delta+XH-52,fwd:78,nav:18};
+ const nports=new Map(), routeY={down:139+delta,up:226+delta-shrink,off:362+delta+XH-52-shrink,fwd:78,nav:18};
  function port(id,side,direction=0){
   const k=id+side, used=nports.get(k)??new Set();
   const candidates=direction>0?[49,28,0,-28,-49]:direction<0?[-49,-28,0,28,49]:[0,28,-28,49,-49];
@@ -53,7 +59,7 @@ export function relayout(source, options = {}) {
  for(const [i,e] of edges.entries()){
   const [x,y]=pos.get(e.from),[u,v]=pos.get(e.to),fm=mainSet.has(e.from),tm=mainSet.has(e.to);
   let pts,c=tone[accents.edges[e.from+"->"+e.to]]??ink,candidates=[];
-  const neighbors=u===x+S||(grid&&u>x&&!Array.from(pos.values()).some(([px,py])=>py===y&&x<px&&px<u));
+  const neighbors=cols.get(e.to)===cols.get(e.from)+1||(grid&&u>x&&!Array.from(pos.values()).some(([px,py])=>py===y&&x<px&&px<u));
   if(fm&&tm&&neighbors)pts=[[x+W,y+H/2],[u,v+H/2]];
   else if(fm&&tm){const a=x+W/2+port(e.from,"t"),d=u+W/2+port(e.to,"t");pts=[[a,y],[a,routeY.nav],[d,routeY.nav],[d,v]];routeY.nav-=18;}
   else if(!fm&&!tm&&neighbors)pts=[[x+W,y+XH/2],[u,v+XH/2]];

@@ -1,3 +1,4 @@
+import {checkSpacing} from './compact-spacing.mjs';
 import {isDiamond,isNodeShape,diamondLabelFits,diamondInteriorHit} from './decision-shape.mjs';
 import {checkCenteredPorts,portOn} from "./port-centers.mjs";
 import mermaid from 'mermaid';
@@ -31,6 +32,7 @@ export const renderFlow=async(source,config)=>{
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);
  if(!/^flowchart LR\s*\n/.test(source))fail('지원 문법: flowchart LR');
  const input=source.trimEnd()+'\nclass '+config.main.join(',')+' main';
+ const compact=checkSpacing(config.spacing);
  const settings={...params,column_pairs:config.column_pairs};
  const initial=relayout(input,settings), nodes=new Map(initial.els.filter(e=>initial.nodes.has(e.id)).map(e=>[e.id,e]));
  const width=(id,phrase)=>{
@@ -53,7 +55,8 @@ export const renderFlow=async(source,config)=>{
   const matches=initial.edges.filter(e=>e.from+'->'+e.to===edge);
   if(matches.length!==1||!matches[0].label||!['blue','red'].includes(col))fail('문구가 있고 정확히 하나인 화살표에만 강조색을 지정할 수 있습니다: '+edge);
  }
- const graph=relayout(input,{...settings,emphasis:{nodes:{},edges:{},...config.emphasis},nodeDisplay:display});
+ const measureLabel=value=>convert([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].width;
+ const graph=relayout(input,{...settings,spacing:compact?'compact':'standard',measureLabel,emphasis:{nodes:{},edges:{},...config.emphasis},nodeDisplay:display});
  const scene=convert(graph.els,{regenerateIds:false});
  const layout=placeBound(scene,{peers:graph.peers});
  const arrows=scene.filter(e=>e.type==='arrow'), byId=new Map(scene.map(e=>[e.id,e]));

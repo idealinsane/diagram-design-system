@@ -90,3 +90,17 @@ test('arbitrary group names form contiguous columns in both exports',()=>{
  const labels=[...svg.matchAll(/<text [^>]*>([^<]+)<\/text>/g)].map(m=>m[1]);
  assert.deepEqual(labels.slice(0,order.length),order.map(id=>aliases[id]));
 });
+
+test('compact: local message width, reverse directions and binding stay correct',()=>{
+ const source='sequenceDiagram\nparticipant A as 사용자\nparticipant B as 서비스\nparticipant C as 저장소\nA->>B: 요청\nB->>C: 신청 정보 저장 및 확인\nC-->>B: 결과\nB-->>A: 응답';
+ const messages=[{from:'A',to:'B',text:'요청',role:'request'},{from:'B',to:'C',text:'신청 정보 저장 및 확인',role:'handoff'},{from:'C',to:'B',text:'결과',role:'response'},{from:'B',to:'A',text:'응답',role:'response'}];
+ const {elements,svg}=render(source,{messages,spacing:'compact'});
+ const x=id=>elements.find(e=>e.id==='lifeline-'+id).x;
+ assert.ok(x('B')-x('A')<x('C')-x('B'));
+ assert.ok(x('B')-x('A')<295);
+ for(const [i,m] of messages.entries()){
+  const a=elements.find(e=>e.id==='message-'+i),l=elements.find(e=>e.containerId===a.id);
+  assert.equal(l.text,m.text);assert.ok(svg.includes(m.text));assert.ok(a.boundElements.some(k=>k.id===l.id));
+  assert.equal(a.strokeStyle,m.role==='response'?'dashed':'solid');
+ }
+});

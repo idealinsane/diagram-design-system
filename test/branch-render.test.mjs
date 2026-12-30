@@ -12,15 +12,15 @@ const names={A:'접수',B:'자동 확인',C:'자동 승인',D:'기록',R:'담당
 const labeled=[['A','B','자동'],['B','C','검증'],['C','D','완료'],
  ['A','U','수동 검토'],['U','R','신청 확인'],['R','D','승인 완료']];
 
-function render(t,mode,edges,pairs){
+function render(t,mode,edges,pairs,spacing){
  const dir=mkdtempSync(join(tmpdir(),'dds-branches-'));
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
  // Deliberately declare R before U. The lower path still runs U -> R.
  const nodes=Object.keys(names).filter(id=>edges.some(([a,b])=>a===id||b===id));
  const source=['flowchart LR',...nodes.map(id=>`${id}["${names[id]}"]`),
   ...edges.map(([a,b,label])=>`${a} --> ${label?'|'+label+'| ':''}${b}`)].join('\n');
- const config=mode==='flow'?{main,column_pairs:pairs}:{
-  phases:[{id:'p',name:'처리',nodes,column_pairs:pairs}],main_path:main,hierarchy:{p:nodes}
+ const config=mode==='flow'?{main,column_pairs:pairs,spacing}:{
+  phases:[{id:'p',name:'처리',nodes,column_pairs:pairs}],main_path:main,hierarchy:{p:nodes},spacing
  };
  const path=ext=>join(dir,'diagram.'+ext);
  writeFileSync(path('mmd'),source);writeFileSync(path('json'),JSON.stringify(config));
@@ -80,5 +80,17 @@ for(const mode of ['flow','hierarchy']){
   const {get}=render(t,mode,edges,[['C','U']]);
   assert.equal(get('C').x,get('U').x);
   assert.ok(get('B').x<get('U').x);
+ });
+}
+
+for(const mode of ['flow','hierarchy']){
+ test(mode+': compact keeps peer alignment, labels and bindings while reducing unlabeled gaps',t=>{
+  const edges=labeled.map(([a,b,l],i)=>[a,b,i===1||i===4?undefined:l]);
+  const {get,label}=render(t,mode,edges,undefined,'compact');
+  assert.equal(get('B').x,get('U').x);assert.equal(get('C').x,get('R').x);
+  const short=get('C').x-(get('B').x+get('B').width);
+  assert.ok(short<80,'unlabeled gap is compact');
+  assert.ok(get('B').x-(get('A').x+get('A').width)>short);
+  assert.ok(label(0)&&label(3)&&label(2)&&label(5));
  });
 }
