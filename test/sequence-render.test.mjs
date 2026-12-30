@@ -104,3 +104,31 @@ test('compact: local message width, reverse directions and binding stay correct'
   assert.equal(a.strokeStyle,m.role==='response'?'dashed':'solid');
  }
 });
+
+for(const spacing of ['compact','standard'])test('sequence '+spacing+': long participant aliases keep complete words and uniform boxes',()=>{
+ const alias='[서비스] 사용자 인증 및 접근 권한 관리 서비스';
+ const source='sequenceDiagram\nparticipant A as '+alias+'\nparticipant B as [서비스] DB\nA->>B: 조회\nB-->>A: 결과';
+ const messages=[{from:'A',to:'B',text:'조회',role:'request'},{from:'B',to:'A',text:'결과',role:'response'}];
+ const {elements}=render(source,{spacing,messages});
+ const get=id=>elements.find(e=>e.id===id);
+ const a=get('actor-A'),b=get('actor-B');
+ assert.deepEqual([a.width,a.height],[b.width,b.height]);
+ assert.ok(a.height>45&&a.width<=320);
+ const label=elements.find(e=>e.containerId===a.id);
+ assert.equal(label.text.split('\n').length,2);
+ assert.equal(label.text.replaceAll('\n',' '),alias);
+ assert.ok(label.x>=a.x&&label.x+label.width<=a.x+a.width);
+ assert.ok(label.y>=a.y&&label.y+label.height<=a.y+a.height);
+ for(const actor of [a,b]){
+  const line=get('lifeline-'+actor.id.slice(6));
+  assert.equal(line.y,actor.y+actor.height);
+  assert.equal(line.x,actor.x+actor.width/2);
+  for(const m of elements.filter(e=>e.type==='arrow'))assert.ok(m.y>=actor.y+actor.height+9);
+ }
+});
+
+test('sequence rejects one oversized unbreakable word rather than splitting or expanding indefinitely',()=>{
+ const source='sequenceDiagram\nparticipant A as '+('권한'.repeat(20))+'\nparticipant B as DB\nA->>B: 조회';
+ const messages=[{from:'A',to:'B',text:'조회',role:'request'}];
+ assert.throws(()=>render(source,{spacing:'compact',messages}),e=>/참여자 이름이 어절 단위 두 줄에 들어가지 않음/.test(String(e.stderr)));
+});

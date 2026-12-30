@@ -44,21 +44,24 @@ test('embedded font SVG rasterizes identically in a fresh offline page',async t=
  const macChrome='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||(existsSync(macChrome)?macChrome:undefined)});
  t.after(()=>browser.close());
- const page=await browser.newPage();
- await page.route(/^https?:\/\//,r=>r.abort());
- await page.setContent('<html><body></body></html>');
- const png=await page.evaluate(async text=>{
-  const url=URL.createObjectURL(new Blob([text],{type:'image/svg+xml;charset=utf-8'}));
-  try{
-   const image=new Image();image.src=url;await image.decode();document.body.append(image);
-   await new Promise(requestAnimationFrame);
-   const c=document.createElement('canvas');c.width=image.naturalWidth*3;c.height=image.naturalHeight*3;
-   c.getContext('2d').drawImage(image,0,0,c.width,c.height);
-   return c.toDataURL('image/png').split(',')[1];
-  }finally{URL.revokeObjectURL(url);}
- },svg);
+ const root=svg.match(/^<svg\b[^>]*>/)[0];
+ const size={width:Math.round(Number(root.match(/\bwidth="([0-9.]+)"/)[1])),height:Math.round(Number(root.match(/\bheight="([0-9.]+)"/)[1]))};
+ const page=await browser.newPage({deviceScaleFactor:3,viewport:size});
+ // Independently load the SVG document from its exact bytes, with no external requests.
+ const url='https://offline.example/diagram.svg';
+ await page.route('**/*',route=>route.request().url()===url
+   ?route.fulfill({contentType:'image/svg+xml',body:svg}):route.abort());
+ await page.goto(url);
+ await page.evaluate(async()=>{
+  await document.fonts.ready;
+  const fonts=[...document.fonts];
+  if(!fonts.length)throw Error('No SVG font faces loaded');
+  await Promise.all(fonts.map(face=>face.load()));
+
+ });
+ const png=await page.screenshot({omitBackground:true,scale:'device'});
  const sha=b=>createHash('sha256').update(b).digest('hex');
- assert.equal(sha(Buffer.from(png,'base64')),sha(readFileSync(p('output.png'))));
+ assert.equal(sha(png),sha(readFileSync(p('output.png'))));
 });
 
 test('data structure export embeds both the monospaced and Korean title fonts',t=>{

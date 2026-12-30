@@ -97,8 +97,10 @@ export const renderFlow=async(source,config)=>{
  if(!/^flowchart LR\s*\n/.test(source))fail('지원 문법: flowchart LR');
  const input=source.trimEnd()+'\nclass '+config.main.join(',')+' main';
  const compact=checkSpacing(config.spacing);
- const settings={...params,column_pairs:config.column_pairs,requireMainPath:compact};
+ const settings={...params,column_pairs:config.column_pairs,requireMainPath:true};
  const initial=relayout(input,{...settings,geometryOnly:compact}), nodes=new Map(initial.els.filter(e=>initial.nodes.has(e.id)).map(e=>[e.id,e]));
+ const explicitNodes=Object.entries(config.emphasis?.nodes??{});
+ for(const [id,color] of explicitNodes)if(!initial.nodes.has(id)||!['blue','red'].includes(color))fail('존재하는 노드에 blue 또는 red 강조만 지정할 수 있습니다: '+id);
  const width=(id,phrase)=>{
   const e=nodes.get(id), t=convert([{...e,label:{...e.label,text:phrase}}],{regenerateIds:false}).find(e=>e.type==='text');
   return !t||t.text.includes('\n')||!diamondLabelFits(t,e)?Infinity:t.width;

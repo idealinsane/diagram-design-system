@@ -4,7 +4,8 @@ import {convertToExcalidrawElements as cvt, exportToSvg} from '@excalidraw/excal
 import {parseSequence} from './sequence.js';
 import {sequenceLayout} from './sequence-layout.mjs';
 import {checkMessageRoles} from './message-role-check.mjs';
-const K='#1e1e1e',gray='#b5b5b5', border='#adadad', X=144,S=295;
+const K='#1e1e1e', border='#adadad', X=144,S=295;
+const ACTOR_WIDTH=144,ACTOR_HEIGHT=45,ACTOR_FONT=19,MAX_ACTOR_WIDTH=320;
 const text=(id,x,y,label,size=17)=>({id,type:'text',x,y,text:label,fontFamily:6,fontSize:size,strokeColor:K,roughness:0});
 const horizontal=(id,x,y,length,color=border,dashed=true)=>({id,type:'line',x,y,points:[[0,0],[length,0]],strokeColor:color,strokeStyle:dashed?'dashed':'solid',strokeWidth:1,roughness:0});
 export const renderSequence=async(source,config)=>{
@@ -12,15 +13,31 @@ export const renderSequence=async(source,config)=>{
  const data=parseSequence(source);
  const {messages:roles,order}=sequenceLayout(data.actors,config);
  const roleChecks=checkMessageRoles(data.events,roles), compact=checkSpacing(Array.isArray(config)?undefined:config.spacing);
- const measureLabel=value=>cvt([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:17,fontFamily:6}],{regenerateIds:false})[0].width;
+ const measure=(value,size)=>cvt([{type:'text',id:'measure-text',x:0,y:0,text:value,fontSize:size,fontFamily:6}],{regenerateIds:false})[0];
+ const measureLabel=value=>measure(value,17).width;
+ // Choose whole-word line breaks before allocating a shared participant size.
+ const actorLabels=new Map();
+ let actorWidth=ACTOR_WIDTH,actorHeight=ACTOR_HEIGHT;
+ for(const [id,raw] of data.actors){
+  const words=raw.trim().split(/\s+/u),phrase=words.join(' ');
+  const candidates=[phrase,...words.slice(1).map((_,i)=>words.slice(0,i+1).join(' ')+'\n'+words.slice(i+1).join(' '))];
+  const measured=candidates.map(label=>({label,width:Math.ceil(Math.max(...label.split('\n').map(line=>measure(line,ACTOR_FONT).width)))+18}));
+  const chosen=measured[0].width<=ACTOR_WIDTH?measured[0]:measured.sort((a,b)=>a.width-b.width||a.label.length-b.label.length)[0];
+  if(chosen.width>MAX_ACTOR_WIDTH)throw Error('참여자 이름이 어절 단위 두 줄에 들어가지 않음: '+id+' '+raw);
+  actorLabels.set(id,chosen.label);
+  actorWidth=Math.max(actorWidth,chosen.width);
+  actorHeight=Math.max(actorHeight,Math.ceil(measure(chosen.label,ACTOR_FONT).height)+10);
+ }
+ const headerBottom=12+actorHeight,extraHeight=actorHeight-ACTOR_HEIGHT;
+ const stride=Math.max(S,actorWidth+24);
  const spans=data.blocks.map(b=>{
   const events=data.events.slice(b.start,b.end),ids=events.filter(e=>e.type==='msg').flatMap(e=>[e.from,e.to]).sort((a,b)=>order.indexOf(a)-order.indexOf(b));
   const width=Math.max(0,...events.filter(e=>e.type==='alt'||e.type==='else').map(e=>[...(e.type==='alt'?'조건 · ':'또는 · ')+e.text].reduce((n,c)=>n+(c===' '?5:16),23)));
   return {from:ids[0],to:ids.at(-1),width:width-54};
  });
- const dynamic=compact?sequenceCenters(order,data.events.filter(e=>e.type==='msg'),measureLabel,{spans}):null;
- const positions=dynamic?.positions??new Map(order.map((k,i)=>[k,X+i*S]));
- let y=102;
+ const dynamic=compact?sequenceCenters(order,data.events.filter(e=>e.type==='msg'),measureLabel,{spans,base:actorWidth+24}):null;
+ const positions=dynamic?.positions??new Map(order.map((k,i)=>[k,Math.max(X,actorWidth/2+72)+i*stride]));
+ let y=102+extraHeight;
  const marks=data.events.map(e=>{const now=y;y+=e.type==='msg'?48:e.type==='end'?24:35;return now;});
  const skeleton=[];
  const frames=new Map();
@@ -33,9 +50,9 @@ export const renderSequence=async(source,config)=>{
   skeleton.push({type:'rectangle',...frame});
  }
  for(const id of order){
-  const x=positions.get(id),label=data.actors.get(id);
-  skeleton.push({type:'line',id:'lifeline-'+id,x,y:57,points:[[0,0],[0,y-74]],strokeColor:'#7b7b7b',strokeStyle:'solid',strokeWidth:1.35,roughness:0});
-  skeleton.push({type:'rectangle',id:'actor-'+id,x:x-72,y:12,width:144,height:45,strokeColor:K,backgroundColor:'#ffffff',fillStyle:'solid',strokeWidth:1.8,roughness:0,label:{text:label,fontFamily:6,fontSize:19,strokeColor:K}});
+  const x=positions.get(id),label=actorLabels.get(id);
+  skeleton.push({type:'line',id:'lifeline-'+id,x,y:headerBottom,points:[[0,0],[0,y-headerBottom-17]],strokeColor:'#7b7b7b',strokeStyle:'solid',strokeWidth:1.35,roughness:0});
+  skeleton.push({type:'rectangle',id:'actor-'+id,x:x-actorWidth/2,y:12,width:actorWidth,height:actorHeight,strokeColor:K,backgroundColor:'#ffffff',fillStyle:'solid',strokeWidth:1.8,roughness:0,label:{text:label,fontFamily:6,fontSize:ACTOR_FONT,strokeColor:K}});
  }
  const messages=[];
  data.events.forEach((e,i)=>{
@@ -51,14 +68,21 @@ export const renderSequence=async(source,config)=>{
    const ax=positions.get(e.from),bx=positions.get(e.to),sign=Math.sign(bx-ax);
    const x=ax+sign*2,end=bx-sign*3, middle=(ax+bx)/2;
    // Only an even number of gaps puts the midpoint on a lifeline.
-   const gaps=Math.abs(bx-ax)/S;
-   const cx=dynamic?dynamic.labelCenter(e.from,e.to):gaps%2===0?middle+sign*S/2:middle;
+   const gaps=Math.abs(bx-ax)/stride;
+   const cx=dynamic?dynamic.labelCenter(e.from,e.to):gaps%2===0?middle+sign*stride/2:middle;
    const id='message-'+i;
    messages.push({...e,id,x,end,cx,y:marks[i]});
    skeleton.push({id,type:'arrow',x,y:marks[i],points:[[0,0],[cx-x,0],[end-x,0]],strokeColor:K,strokeStyle:e.dashed?'dashed':'solid',strokeWidth:1.8,roughness:0,endArrowhead:'arrow',label:{text:e.text,fontSize:17,fontFamily:6,strokeColor:K}});
   }
  });
  const els=cvt(skeleton,{regenerateIds:false}), byId=new Map(els.map(e=>[e.id,e]));
+ for(const id of order){
+  const a=byId.get('actor-'+id),l=els.find(e=>e.type==='text'&&e.containerId===a.id),lifeline=byId.get('lifeline-'+id);
+  if(a.width!==actorWidth||a.height!==actorHeight||l?.text!==actorLabels.get(id)||l.x<a.x||l.x+l.width>a.x+a.width||l.y<a.y||l.y+l.height>a.y+a.height)
+   throw Error('참여자 라벨 또는 박스 크기 불일치: '+id);
+  if(lifeline.y!==a.y+a.height||lifeline.x!==a.x+a.width/2||messages.some(m=>m.y<=a.y+a.height+9))
+   throw Error('참여자 박스와 생명선 또는 메시지 충돌: '+id);
+ }
  for(const m of messages){
   const a=byId.get(m.id), l=els.find(e=>e.type==='text'&&e.containerId===m.id);
   if(!a||a.startArrowhead||a.endArrowhead!=='arrow'||Math.sign(a.points.at(-1)[0])!==Math.sign(m.end-m.x))throw Error('메시지 방향 불일치: '+m.text);
