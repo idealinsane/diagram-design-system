@@ -4,13 +4,13 @@ Mermaid 원본과 JSON 설정을 읽어 편집 가능한 Excalidraw 장면과 �
 
 ## 설계 지침
 
-[설계 지침과 모드 선택표](references/design-rules.md)를 기준으로 그림을 설계하고 검증한다. 모드는 주제가 아니라 그림이 답할 질문으로 고른다. CLI가 자동으로 선택하지 않는다.
+[설계 지침과 모드 선택표](references/design-rules.md)를 기준으로 그림을 설계하고 검증한다. 모드는 주제가 아니라 그림이 답할 질문으로 고른다. CLI가 자동으로 선택하지 않는다. 정형 모드에 맞추기 어려우면 `free`에서 자유형 시각 구조를 설계한다. 유추적 부호화는 설계 단계의 선택적 사고 방법이며 렌더러는 의미를 추론하지 않는다.
 
 1. [L1 전체 공통 원칙](references/design-rules.md#l1-전체-공통-원칙)으로 원본에서 보존할 정보와 출력 기준을 정한다.
 2. [L2 기능별 공통 규칙](references/design-rules.md#l2-기능별-공통-규칙) 중 선택표의 항목을 조합한다.
 3. [L3 다이어그램별 규칙](references/design-rules.md#l3-다이어그램별-규칙)에서 해당 모드의 입력과 제약을 확인한다.
 
-모드 바로가기: [flow](references/design-rules.md#flow) · [hierarchy](references/design-rules.md#hierarchy) · [sequence](references/design-rules.md#sequence) · [topology](references/design-rules.md#topology) · [structure](references/design-rules.md#structure) · [timeline](references/design-rules.md#timeline) · [memory](references/design-rules.md#memory)
+모드 바로가기: [flow](references/design-rules.md#flow) · [hierarchy](references/design-rules.md#hierarchy) · [sequence](references/design-rules.md#sequence) · [topology](references/design-rules.md#topology) · [structure](references/design-rules.md#structure) · [timeline](references/design-rules.md#timeline) · [memory](references/design-rules.md#memory) · [free](references/design-rules.md#free)
 
 `flow`와 `hierarchy`는 [자동 분기 정렬과 `column_pairs`](references/design-rules.md#f2-분기-정렬)를 지원한다. 설계 규칙을 바꿀 때는 위 문서에서 공통으로 적용되는 가장 높은 계층을 한 번만 수정한다. 이 안내에는 설치·실행 방법과 예제 경로만 둔다.
 

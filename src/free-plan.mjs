@@ -1,0 +1,149 @@
+import {tidy, optimizeRoutes, relation} from './route-candidates.mjs';
+import {checkCenteredPorts,portOn} from './port-centers.mjs';
+
+const fail = message => { throw Error(message); };
+const require = (condition, message) => { if (!condition) fail(message); };
+const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+const only = (x, keys) => object(x) && Object.keys(x).every(k => keys.includes(k));
+const idPattern = /^[A-Za-z_]\w*$/;
+const clean = s => typeof s === 'string' && s.trim() === s && !!s && !/[\r\n<>]/.test(s);
+const intersects = (a,b) => a.x < b.x+b.width && b.x < a.x+a.width && a.y < b.y+b.height && b.y < a.y+a.height;
+const center = n => [n.x+n.width/2,n.y+n.height/2];
+export const W=156,H=83;
+const X=340,Y=212;
+const grid = value => Array.isArray(value) && value.length===2 && value.every(v=>Number.isSafeInteger(v)&&v>=0&&v<=16);
+
+export function parseFree(source, config) {
+ require(only(config,['positions','groups','dashed','emphasis','title']), 'Unknown free setting');
+ const lines=source.split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith('%%'));
+ require(/^flowchart (LR|TB)$/.test(lines.shift()??''),'Expected flowchart LR or TB');
+ const nodes=new Map(),edges=[];
+ for(const line of lines){
+  let m=line.match(/^([A-Za-z_]\w*)\["([^"\n]+)"\]$/);
+  if(m){
+   require(clean(m[2])&&!nodes.has(m[1]),'Invalid or repeated node: '+m[1]);
+   nodes.set(m[1],{id:m[1],label:m[2]}); continue;
+  }
+  m=line.match(/^([A-Za-z_]\w*)\s+(-->|---)\s*(?:\|([^|\n]+)\|\s*)?([A-Za-z_]\w*)$/);
+  require(m&&(!m[3]||clean(m[3])),'Unsupported free line: '+line);
+  edges.push({id:'free-edge-'+edges.length,from:m[1],to:m[4],directed:m[2]==='-->',label:m[3]??''});
+ }
+ require(nodes.size>0&&nodes.size<=40&&edges.length<=64,'Free size limit: 1–40 nodes and 0–64 edges');
+ require(edges.every(e=>nodes.has(e.from)&&nodes.has(e.to)&&e.from!==e.to),'Missing endpoint or unsupported self-link');
+ require(object(config.positions)&&Object.keys(config.positions).length===nodes.size&&Object.keys(config.positions).every(id=>nodes.has(id)&&grid(config.positions[id])),'Specify one [column,row] position for every declared node (0–16)');
+ const used=new Set();
+ for(const n of nodes.values()){
+  const [c,r]=config.positions[n.id],k=c+','+r;
+  require(!used.has(k),'Repeated grid cell: '+k);used.add(k);
+  Object.assign(n,{x:48+c*X,y:80+r*Y,width:W,height:H,col:c,row:r});
+ }
+ const dashed=config.dashed??[];
+ require(Array.isArray(dashed)&&new Set(dashed).size===dashed.length&&dashed.every(i=>Number.isInteger(i)&&edges[i]),'Invalid dashed edge index');
+ edges.forEach((e,i)=>e.dashed=dashed.includes(i));
+ const emphasis=config.emphasis??{};
+ require(only(emphasis,['nodes','edges']),'Invalid emphasis');
+ const ns=emphasis.nodes??{},es=emphasis.edges??{};
+ const color=v=>v==='red'||v==='blue';
+ require(object(ns)&&Object.entries(ns).every(([id,v])=>nodes.has(id)&&color(v)),'Invalid node emphasis');
+ require(object(es)&&Object.entries(es).every(([id,v])=>/^(0|[1-9]\d*)$/.test(id)&&edges[Number(id)]?.label&&color(v))&&Object.keys(es).length<=1,'Only one labelled edge may be emphasized');
+ require((Object.keys(ns).length+Object.keys(es).length)/(nodes.size+edges.length)<=.2,'Accent limit is 20%');
+ for(const n of nodes.values())n.emphasis=ns[n.id];
+ edges.forEach((e,i)=>e.emphasis=es[i]);
+ const groups=config.groups??[];
+ require(Array.isArray(groups)&&groups.length<=20,'Invalid groups');
+ const gs=groups.map(g=>{
+  require(only(g,['id','title','nodes'])&&typeof g.id==='string'&&idPattern.test(g.id)&&clean(g.title)&&Array.isArray(g.nodes)&&g.nodes.length>=2&&new Set(g.nodes).size===g.nodes.length&&g.nodes.every(id=>nodes.has(id)),'Invalid group');
+  return {...g,members:new Set(g.nodes)};
+ });
+ require(new Set(gs.map(g=>g.id)).size===gs.length,'Repeated group ID');
+ const subset=(a,b)=>[...a.members].every(id=>b.members.has(id));
+ for(const a of gs)for(const b of gs)if(a!==b){
+  require(!(subset(a,b)&&subset(b,a)),'Groups must not duplicate the same members');
+  require(![...a.members].some(id=>b.members.has(id))||subset(a,b)||subset(b,a),'Groups must be disjoint or nested');
+ }
+ gs.sort((a,b)=>a.members.size-b.members.size||a.id.localeCompare(b.id,'en'));
+ for(const g of gs){
+  const items=[...g.members].map(id=>nodes.get(id)).concat(gs.filter(k=>k!==g&&subset(k,g)&&k.width!==undefined));
+  const minX=Math.min(...items.map(n=>n.x)),minY=Math.min(...items.map(n=>n.y));
+  const maxX=Math.max(...items.map(n=>n.x+n.width)),maxY=Math.max(...items.map(n=>n.y+n.height));
+  Object.assign(g,{x:minX-18,y:minY-42,width:maxX-minX+36,height:maxY-minY+60});
+  require([...nodes.values()].every(n=>g.members.has(n.id)||!intersects(g,n)),'Group encloses unrelated node: '+g.id);
+ }
+ for(const a of gs)for(const b of gs)if(a!==b&&!subset(a,b)&&!subset(b,a))require(!intersects(a,b),'Group frames overlap: '+a.id+' / '+b.id);
+ if(config.title!==undefined)require(clean(config.title),'Invalid title');
+ return {nodes,edges,groups:gs.reverse(),title:config.title};
+}
+
+const vectors={left:[-1,0],right:[1,0],top:[0,-1],bottom:[0,1]};
+const add=(p,v,k)=>[p[0]+k*v[0],p[1]+k*v[1]];
+const segments=p=>p.slice(1).map((b,i)=>[p[i],b]);
+export function routeHits(path,r,pad=0){
+ return segments(path).some(([[a,b],[x,y]])=>intersects({x:Math.min(a,x)-.001-pad,y:Math.min(b,y)-.001-pad,width:Math.abs(a-x)+.002+2*pad,height:Math.abs(b-y)+.002+2*pad},r));
+}
+function endpoint(n,side,delta){
+ const [x,y]=center(n);
+ return side==='left'?[n.x,y+delta]:side==='right'?[n.x+n.width,y+delta]:side==='top'?[x+delta,n.y]:[x+delta,n.y+n.height];
+}
+function sides(a,b){
+ const dx=b.col-a.col,dy=b.row-a.row;
+ if(dx!==0&&(dy===0||Math.abs(dx)>=Math.abs(dy)))return dx>0?['right','left']:['left','right'];
+ return dy>0?['bottom','top']:['top','bottom'];
+}
+const uniqueSorted = arr=>[...new Set(arr)].sort((a,b)=>a-b);
+export function routesFree(g,obstacles=[]){
+ const boxes=[...g.nodes.values()],slots=new Map();
+ for(const e of g.edges){
+  const a=g.nodes.get(e.from),b=g.nodes.get(e.to);
+  const [s,t]=sides(a,b);
+  for(const [n,other,side,k] of [[a,b,s,'start'],[b,a,t,'end']]){
+   const key=n.id+':'+side,slot=slots.get(key)??[];
+   slot.push({n,other,side,k,e});slots.set(key,slot);
+  }
+ }
+ for(const slot of slots.values()){
+  const h=['left','right'].includes(slot[0].side);
+  slot.sort((a,b)=>(h?a.other.row-b.other.row:a.other.col-b.other.col)||a.e.id.localeCompare(b.e.id,'en'));
+  require(slot.length<=7,'Too many edges on one side');
+  const step=Math.min(20,(h?H:W)/(slot.length+1));
+  slot.forEach(({n,side,k,e},i)=>{
+   e[k]=endpoint(n,side,(i-(slot.length-1)/2)*step);
+   e[k+'Side']=side;
+  });
+ }
+ const cx=uniqueSorted(boxes.flatMap(n=>[n.x-42,n.x+n.width+42]));
+ const cy=uniqueSorted(boxes.flatMap(n=>[n.y-42,n.y+n.height+42]));
+ const plans=g.edges.map(e=>{
+  const p=e.start,q=e.end,p1=add(p,vectors[e.startSide],24),q1=add(q,vectors[e.endSide],24);
+  const inner=[];
+  if(p1[0]===q1[0]||p1[1]===q1[1])inner.push([p1,q1]);
+  inner.push([p1,[q1[0],p1[1]],q1],[p1,[p1[0],q1[1]],q1]);
+  for(const x of uniqueSorted([...cx,(p1[0]+q1[0])/2]))inner.push([p1,[x,p1[1]],[x,q1[1]],q1]);
+  for(const y of uniqueSorted([...cy,(p1[1]+q1[1])/2]))inner.push([p1,[p1[0],y],[q1[0],y],q1]);
+  const own=[g.nodes.get(e.from),g.nodes.get(e.to)];
+  const candidates=inner.filter(path=>!own.some(n=>routeHits(path,n,1)))
+    .map(path=>tidy([p,...path,q])).filter(path=>!boxes.some(n=>!own.includes(n)&&routeHits(path,n,4))&&!obstacles.some(n=>routeHits(path,n,4)));
+  require(candidates.length,'No unobstructed route: '+e.id);
+  return {...e,candidates,initial:candidates[0]};
+ });
+ const routes=optimizeRoutes(plans,[...boxes,...obstacles]);
+ // A shared segment or an ambiguous tee is not a valid drawing of independent edges.
+ validateFreeRoutes(routes,g,obstacles);
+ return routes;
+}
+export function validateFreeRoutes(routes,g,obstacles=[]){
+ const boxes=[...g.nodes.values()];
+ for(const [i,r] of routes.entries()){
+  const p=tidy(r.pts), own=[r.from,r.to];
+  require(p.length>=2&&segments(p).every(([[a,b],[x,y]])=>a===x||b===y),'Non-orthogonal route: '+r.id);
+  for(const [id,a,b] of [[r.from,p[0],p[1]],[r.to,p.at(-1),p.at(-2)]]){
+   const n=g.nodes.get(id),side=portOn(a,n).side,v=vectors[side];
+   require((b[0]-a[0])*v[0]+(b[1]-a[1])*v[1]>0,'Route must face outward: '+r.id);
+   require(!routeHits(p,{...n,x:n.x+1,y:n.y+1,width:n.width-2,height:n.height-2}),'Route reenters endpoint: '+r.id);
+  }
+  require(!boxes.some(n=>!own.includes(n.id)&&routeHits(p,n,2))&&!obstacles.some(n=>routeHits(p,n,2)),'Route obscures element: '+r.id);
+  for(const q of routes.slice(i+1)){const m=relation(p,tidy(q.pts));require(!m.overlap&&!m.touch,'Ambiguous edge overlap: '+r.id+' / '+q.id);}
+ }
+ const arrows=routes.map(r=>({id:r.id,x:0,y:0,points:r.pts,startBinding:{elementId:r.from},endBinding:{elementId:r.to}}));
+ require(!checkCenteredPorts(arrows,boxes).offCenter.length,'Single connection is not centered');
+ return routes.reduce((sum,r,i)=>sum+routes.slice(i+1).reduce((n,q)=>n+relation(tidy(r.pts),tidy(q.pts)).crossing,0),0);
+}

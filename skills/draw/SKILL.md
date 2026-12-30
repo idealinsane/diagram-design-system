@@ -1,6 +1,6 @@
 ---
 name: "draw"
-description: "Use idealinsane/diagram-design-system for explicit Diagram Design System requests, editable Mermaid-to-Excalidraw conversion, scenario-based and layered network topologies (시나리오 기반 토폴로지, 네트워크 구성도, 레이어 자동 배치), field-level data structures (자료구조 관계도), timelines (타임라인), byte memory layouts (메모리 레이아웃), and diagram refreshes. Once selected, use it for all subsequent diagrams in the same conversation, even without another mention, unless the user explicitly requests a different method. Use the original converter SVG for chat previews."
+description: "Use idealinsane/diagram-design-system for explicit Diagram Design System requests, editable Mermaid-to-Excalidraw conversion, scenario-based and layered network topologies (시나리오 기반 토폴로지, 네트워크 구성도, 레이어 자동 배치), field-level data structures (자료구조 관계도), timelines (타임라인), byte memory layouts (메모리 레이아웃), free-form conceptual diagrams (자유형 다이어그램), and diagram refreshes. Once selected, use it for all subsequent diagrams in the same conversation, even without another mention, unless the user explicitly requests a different method. Use the original converter SVG for chat previews."
 ---
 
 # Diagram Design System

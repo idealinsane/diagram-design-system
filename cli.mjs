@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core';
 import { build } from 'esbuild';
 
 const entries={
- topology:['topology.js','renderTopology'],
+ free:['free.js','renderFree'],topology:['topology.js','renderTopology'],
  flow:['flow.js','renderFlow'],sequence:['sequence-renderer.js','renderSequence'],hierarchy:['hierarchy.js','renderHierarchy'],
  structure:['structure.js','renderStructure'],timeline:['timeline.js','renderTimeline'],memory:['memory.js','renderMemory']
 };
