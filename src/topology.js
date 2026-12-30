@@ -82,7 +82,7 @@ export async function renderTopology(source,config,options={}){
  const graph=topologyPlan(source,config),{nodes,links}=graph;
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);await document.fonts.ready;
  const ctx=document.createElement('canvas').getContext('2d');
- const measure=(s,size)=>Math.ceil(Math.max(...['Nunito, sans-serif','system-ui','Arial, sans-serif'].map(f=>{ctx.font=size+'px '+f;return ctx.measureText(s).width;})));
+ const measure=(s,size)=>{ctx.font=size+'px Nunito';return Math.ceil(ctx.measureText(s).width);};
  const regions=arrange(graph,config,measure),paths=planLinks(graph),all=[],anchors=[];
  function text(id,value,x,y,groupIds,fontSize=20,color=ink){
   all.push({...defaults,id,type:'text',x,y,text:value,fontFamily:6,fontSize,strokeColor:color,textAlign:'center',groupIds});

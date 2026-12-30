@@ -157,7 +157,7 @@ export function placeBound(elements,{preferHorizontal=false,preferStraight=false
  return {checked:labels.length,rerouted,movedPorts,centers:placed,aligned};
 }
 
-// Measure fallback fonts on a temporary copy, never stretch the exported text.
+// Measure the bundled font used by layout and export; never stretch text.
 // The SVG must already be attached so getBBox() uses real browser metrics.
 export function addLabelBackings(svg, labels, fontSize, padY=0){
  const names=new Set(labels.map(l=>l.text));
@@ -166,17 +166,7 @@ export function addLabelBackings(svg, labels, fontSize, padY=0){
   if(parseFloat(text.getAttribute('font-size'))!==fontSize||!names.has(text.textContent))continue;
   const b=text.getBBox();
   let right=b.x+b.width;
-  if(text.getAttribute('text-anchor')==='start'){
-   const probe=text.cloneNode(true);
-   text.after(probe);
-   try{
-    for(const font of ['sans-serif','system-ui','Arial','Helvetica Neue']){
-     probe.setAttribute('font-family',font);
-     const alt=probe.getBBox();
-     right=Math.max(right,alt.x+alt.width);
-    }
-   }finally{probe.remove();}
-  }
+
   const plate=document.createElementNS('http://www.w3.org/2000/svg','rect');
   const attrs={x:b.x-2,y:b.y-padY,width:right-b.x+4,height:b.height+2*padY,fill:'#fff'};
   for(const [k,v] of Object.entries(attrs))plate.setAttribute(k,v);
