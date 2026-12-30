@@ -1,5 +1,7 @@
+import {isDiamond,diamondPort} from './decision-shape.mjs';
 const EPS=0.51;
-export function portOn(point,box,epsilon=EPS){
+export function portOn(point,box,epsilon=EPS,adjacent){
+ if(isDiamond(box))return diamondPort(point,box,epsilon,adjacent);
  const [x,y]=point;
  const sides=[
   {side:'left',dist:Math.abs(x-box.x),coord:y,mid:box.y+box.height/2,low:box.y,high:box.y+box.height},
@@ -12,7 +14,7 @@ export function portOn(point,box,epsilon=EPS){
 }
 export function centerSinglePorts(plans,boxes){
  const map=new Map(boxes.map(b=>[b.id,b])), usages=new Map();
- const endpoint=(p,i,ps)=>portOn(i?ps.at(-1):ps[0],map.get(i?p.to:p.from),0.01);
+ const endpoint=(p,i,ps)=>portOn(i?ps.at(-1):ps[0],map.get(i?p.to:p.from),0.01,i?ps.at(-2):ps[1]);
  for(const plan of plans)for(const i of [0,1]){
   const k=(i?plan.to:plan.from)+':'+endpoint(plan,i,plan.initial).side;
   usages.set(k,(usages.get(k)||0)+1);
@@ -30,7 +32,7 @@ export function centerSinglePorts(plans,boxes){
 export function checkCenteredPorts(arrows,boxes){
  const map=new Map(boxes.map(b=>[b.id,b])), groups=new Map();
  for(const a of arrows)for(const [n,b,i] of [['start',a.startBinding,0],['end',a.endBinding,a.points.length-1]]){
-  const box=map.get(b.elementId),p=a.points[i],v=portOn([a.x+p[0],a.y+p[1]],box),key=box.id+':'+v.side;
+  const box=map.get(b.elementId),p=a.points[i],near=a.points[i===0?1:i-1],v=portOn([a.x+p[0],a.y+p[1]],box,EPS,[a.x+near[0],a.y+near[1]]),key=box.id+':'+v.side;
   groups.set(key,[...(groups.get(key)||[]),{arrow:a.id,endpoint:n,node:box.id,side:v.side,offset:v.offset}]);
  }
  const all=[...groups.values()], singles=all.filter(x=>x.length===1).flat();

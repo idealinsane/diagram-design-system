@@ -1,3 +1,4 @@
+import {isDiamond,shapePort,diamondInteriorHit,validateDecisionBranches,DECISION_WIDTH,DECISION_HEIGHT} from './decision-shape.mjs';
 import {tidy, optimizeRoutes, relation} from './route-candidates.mjs';
 import {checkCenteredPorts,portOn} from './port-centers.mjs';
 
@@ -8,10 +9,9 @@ const only = (x, keys) => object(x) && Object.keys(x).every(k => keys.includes(k
 const idPattern = /^[A-Za-z_]\w*$/;
 const clean = s => typeof s === 'string' && s.trim() === s && !!s && !/[\r\n<>]/.test(s);
 const intersects = (a,b) => a.x < b.x+b.width && b.x < a.x+a.width && a.y < b.y+b.height && b.y < a.y+a.height;
-const center = n => [n.x+n.width/2,n.y+n.height/2];
 export const W=156,H=83;
 const X=340,Y=212;
-const grid = value => Array.isArray(value) && value.length===2 && value.every(v=>Number.isSafeInteger(v)&&v>=0&&v<=16);
+const grid = value => Array.isArray(value) && value.length===2 && value.every(v=>typeof v==='number'&&Number.isSafeInteger(v*2)&&v>=0&&v<=16);
 
 export function parseFree(source, config) {
  require(only(config,['positions','groups','dashed','emphasis','title']), 'Unknown free setting');
@@ -23,7 +23,12 @@ export function parseFree(source, config) {
   let m=line.match(/^([A-Za-z_]\w*)\["([^"\n]+)"\]$/);
   if(m){
    require(clean(m[2])&&!nodes.has(m[1]),'Invalid or repeated node: '+m[1]);
-   nodes.set(m[1],{id:m[1],label:m[2]}); continue;
+   nodes.set(m[1],{id:m[1],label:m[2],type:"rectangle"}); continue;
+  }
+  m=line.match(/^([A-Za-z_]\w*)\{"([^"\n]+)"\}$/);
+  if(m){
+   require(clean(m[2])&&!nodes.has(m[1]),'Invalid or repeated decision: '+m[1]);
+   nodes.set(m[1],{id:m[1],label:m[2],type:'diamond'});continue;
   }
   m=line.match(/^([A-Za-z_]\w*)\s+(-->|---)\s*(?:\|([^|\n]+)\|\s*)?([A-Za-z_]\w*)$/);
   require(m&&(!m[3]||clean(m[3])),'Unsupported free line: '+line);
@@ -31,12 +36,22 @@ export function parseFree(source, config) {
  }
  require(nodes.size>0&&nodes.size<=40&&edges.length<=64,'Free size limit: 1–40 nodes and 0–64 edges');
  require(edges.every(e=>nodes.has(e.from)&&nodes.has(e.to)&&e.from!==e.to),'Missing endpoint or unsupported self-link');
- require(object(config.positions)&&Object.keys(config.positions).length===nodes.size&&Object.keys(config.positions).every(id=>nodes.has(id)&&grid(config.positions[id])),'Specify one [column,row] position for every declared node (0–16)');
+ validateDecisionBranches([...nodes.values()].filter(isDiamond).map(n=>n.id),edges);
+ require(object(config.positions)&&Object.keys(config.positions).length===nodes.size&&Object.keys(config.positions).every(id=>nodes.has(id)&&grid(config.positions[id])),'Specify one [column,row] position for every declared node (0–16, whole or half steps)');
  const used=new Set();
  for(const n of nodes.values()){
   const [c,r]=config.positions[n.id],k=c+','+r;
   require(!used.has(k),'Repeated grid cell: '+k);used.add(k);
-  Object.assign(n,{x:48+c*X,y:80+r*Y,width:W,height:H,col:c,row:r});
+  const width=isDiamond(n)?DECISION_WIDTH:W,height=isDiamond(n)?DECISION_HEIGHT:H;
+  Object.assign(n,{x:48+c*X+(W-width)/2,y:80+r*Y+(H-height)/2,width,height,col:c,row:r});
+ }
+ // Half-grid steps let a decision center itself between two adjacent
+ // branch columns without inserting a completely empty column. Keep the
+ // actual shapes apart (including larger decisions), not merely grid cells.
+ const laid=[...nodes.values()];
+ for(const [i,a] of laid.entries())for(const b of laid.slice(i+1)){
+  const padded={x:a.x-6,y:a.y-6,width:a.width+12,height:a.height+12};
+  require(!intersects(padded,b),'Grid placements leave insufficient node clearance: '+a.id+' / '+b.id);
  }
  const dashed=config.dashed??[];
  require(Array.isArray(dashed)&&new Set(dashed).size===dashed.length&&dashed.every(i=>Number.isInteger(i)&&edges[i]),'Invalid dashed edge index');
@@ -81,10 +96,7 @@ const segments=p=>p.slice(1).map((b,i)=>[p[i],b]);
 export function routeHits(path,r,pad=0){
  return segments(path).some(([[a,b],[x,y]])=>intersects({x:Math.min(a,x)-.001-pad,y:Math.min(b,y)-.001-pad,width:Math.abs(a-x)+.002+2*pad,height:Math.abs(b-y)+.002+2*pad},r));
 }
-function endpoint(n,side,delta){
- const [x,y]=center(n);
- return side==='left'?[n.x,y+delta]:side==='right'?[n.x+n.width,y+delta]:side==='top'?[x+delta,n.y]:[x+delta,n.y+n.height];
-}
+function endpoint(n,side,delta){return shapePort(n,side,delta);}
 // The Mermaid direction is a preferred axis, not a prohibition on real
 // reverse/lateral edges. Prefer that axis whenever the edge changes rank.
 function sideOptions(a,b,direction){
@@ -114,7 +126,7 @@ function attemptRoutes(g,obstacles,options,choices){
   const h=['left','right'].includes(slot[0].side);
   slot.sort((a,b)=>(h?a.other.row-b.other.row:a.other.col-b.other.col)||a.e.id.localeCompare(b.e.id,'en'));
   require(slot.length<=7,'Too many edges on one side');
-  const step=Math.min(20,(h?H:W)/(slot.length+1));
+  const step=Math.min(20,(h?slot[0].n.height:slot[0].n.width)/(slot.length+1));
   slot.forEach(({n,side,k,e},i)=>{
    e[k]=endpoint(n,side,(i-(slot.length-1)/2)*step);
    e[k+'Side']=side;
@@ -130,7 +142,7 @@ function attemptRoutes(g,obstacles,options,choices){
   for(const x of uniqueSorted([...cx,(p1[0]+q1[0])/2]))inner.push([p1,[x,p1[1]],[x,q1[1]],q1]);
   for(const y of uniqueSorted([...cy,(p1[1]+q1[1])/2]))inner.push([p1,[p1[0],y],[q1[0],y],q1]);
   const own=[g.nodes.get(e.from),g.nodes.get(e.to)];
-  const candidates=inner.filter(path=>!own.some(n=>routeHits(path,n,1)))
+  const candidates=inner.filter(path=>!own.some(n=>isDiamond(n)?diamondInteriorHit(path,n):routeHits(path,n,1)))
     .map(path=>tidy([p,...path,q])).filter(path=>!boxes.some(n=>!own.includes(n)&&routeHits(path,n,4))&&!obstacles.some(n=>routeHits(path,n,4)));
   require(candidates.length,'No unobstructed route: '+e.id);
   return {...e,candidates,initial:candidates[0]};
@@ -193,10 +205,10 @@ export function validateFreeRoutes(routes,g,obstacles=[]){
   const p=tidy(r.pts), own=[r.from,r.to];
   require(p.length>=2&&segments(p).every(([[a,b],[x,y]])=>a===x||b===y),'Non-orthogonal route: '+r.id);
   for(const [id,a,b] of [[r.from,p[0],p[1]],[r.to,p.at(-1),p.at(-2)]]){
-   const n=g.nodes.get(id),side=portOn(a,n).side,v=vectors[side];
+   const n=g.nodes.get(id),side=portOn(a,n,.51,b).side,v=vectors[side];
    require(side===(id===r.from?r.startSide:r.endSide),'Route changed its assigned side: '+r.id);
    require((b[0]-a[0])*v[0]+(b[1]-a[1])*v[1]>0,'Route must face outward: '+r.id);
-   require(!routeHits(p,{...n,x:n.x+1,y:n.y+1,width:n.width-2,height:n.height-2}),'Route reenters endpoint: '+r.id);
+   require(!(isDiamond(n)?diamondInteriorHit(p,n,.51):routeHits(p,{...n,x:n.x+1,y:n.y+1,width:n.width-2,height:n.height-2})),'Route reenters endpoint: '+r.id);
   }
   require(!boxes.some(n=>!own.includes(n.id)&&routeHits(p,n,2))&&!obstacles.some(n=>routeHits(p,n,2)),'Route obscures element: '+r.id);
   for(const q of routes.slice(i+1)){const m=relation(p,tidy(q.pts));require(!m.overlap&&!m.touch,'Ambiguous edge overlap: '+r.id+' / '+q.id);}

@@ -1,3 +1,4 @@
+import {isDiamond,isNodeShape} from './decision-shape.mjs';
 import {relation} from './route-candidates.mjs';
 const rect=(x,y,w,h,m=0)=>[x-m,y-m,x+w+m,y+h+m];
 const hit=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3];
@@ -71,7 +72,7 @@ function alignPeerLabels(peers, runs, arrows, boxes, placed){
 export class LabelPlacementError extends Error {}
 export function placeBound(elements,{preferHorizontal=false,obstacles=[],peers=[]}={}){
  const arrows=new Map(elements.filter(x=>x.type==='arrow').map(e=>[e.id,{e,p:abs(e)}]));
- const boxes=elements.filter(e=>e.type==='rectangle'&&e.id!=='exception-lane').map(e=>({id:e.id,b:rect(e.x,e.y,e.width,e.height,3)}));
+ const boxes=elements.filter(e=>isNodeShape(e)&&e.id!=='exception-lane').map(e=>({id:e.id,b:rect(e.x,e.y,e.width,e.height,3)}));
  const labels=elements.filter(x=>x.type==='text'&&arrows.has(x.containerId)).sort((a,b)=>b.width-a.width||a.containerId.localeCompare(b.containerId,'en'));
  for(const e of obstacles)boxes.push({id:e.id,b:rect(e.x,e.y,e.width,e.height,3)});
  const movedPorts=[],paired=new Set();
@@ -81,6 +82,7 @@ export function placeBound(elements,{preferHorizontal=false,obstacles=[],peers=[
   const mate=[...arrows].find(([j,b])=>j!==id&&b.p.length===2&&b.p[0][0]===b.p[1][0]&&
    a.e.startBinding?.elementId===b.e.endBinding?.elementId&&a.e.endBinding?.elementId===b.e.startBinding?.elementId);
   if(!mate)continue;
+  if(elements.some(e=>isDiamond(e)&&[a.e.startBinding?.elementId,a.e.endBinding?.elementId].includes(e.id)))continue;
   const [j,b]=mate;paired.add(id);paired.add(j);
   const ta=labelBy.get(id),tb=labelBy.get(j),oldA=a.p[0][0],oldB=b.p[0][0];
   const needed=Math.max(ta.width/2,(tb?.width??0)/2)+12;

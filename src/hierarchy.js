@@ -1,22 +1,24 @@
+import {isDiamond,diamondLabelFits,diamondInteriorHit,projectDiamondEnds,validateDecisionBranches,DECISION_WIDTH,DECISION_HEIGHT} from './decision-shape.mjs';
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as cvt,exportToSvg} from '@excalidraw/excalidraw';
 import {placeBound,LabelPlacementError,addLabelBackings} from './native-labels.mjs';
 import {relation} from './route-candidates.mjs';
-import {checkCenteredPorts} from './port-centers.mjs';
+import {checkCenteredPorts,portOn} from './port-centers.mjs';
 import {branchColumns} from './branch-columns.mjs';
 const I='#1e1e1e', W=156,H=83,S=300, pool=[], headings=[];
 const insist=(v,m)=>{if(!v)throw Error(m)};
 function text(id,x,y,value,size=18,color=I){pool.push({id,type:'text',x,y,text:value,fontFamily:6,fontSize:size,strokeColor:color,roughness:0});}
-function rect(id,x,y,width,height,o={}){const e={id,type:'rectangle',x,y,width,height,strokeColor:o.color??I,strokeWidth:o.stroke??1.6,backgroundColor:o.fill??'#fff',fillStyle:'solid',roughness:0};if(o.label)e.label={text:o.label,fontFamily:6,fontSize:o.size??19,strokeColor:I};pool.push(e);return e;}
+function rect(id,x,y,width,height,o={}){const e={id,type:o.type??'rectangle',x,y,width,height,strokeColor:o.color??I,strokeWidth:o.stroke??1.6,backgroundColor:o.fill??'#fff',fillStyle:'solid',roughness:0};if(o.label)e.label={text:o.label,fontFamily:6,fontSize:o.size??19,strokeColor:I};pool.push(e);return e;}
 function arrow(id,p,from,to,label=''){const [x,y]=p[0];pool.push({id,type:'arrow',x,y,points:p.map(([a,b])=>[a-x,b-y]),strokeColor:I,strokeWidth:1.6,endArrowhead:'arrow',roughness:0,...(from?{start:{id:from},end:{id:to}}:{}),...(label?{label:{text:label,fontFamily:6,fontSize:16,strokeColor:I}}:{})})}
 function parse(s){
- const nodes=new Map(),links=[];
+ const nodes=new Map(),decisions=new Set(),links=[];
  const [head,...lines]=s.trim().split('\n');insist(head==='flowchart LR','flowchart LR required');
  for(const row of lines.map(t=>t.trim())){
   let m;if(m=row.match(/^(\w+)\["([^"]+)"\]$/)){insist(!nodes.has(m[1]),'duplicate node');nodes.set(m[1],m[2]);}
+  else if(m=row.match(/^(\w+)\{"([^"]+)"\}$/)){insist(!nodes.has(m[1]),"duplicate node");nodes.set(m[1],m[2]);decisions.add(m[1]);}
   else if(m=row.match(/^(\w+) -->\s*(?:\|([^|]+)\|\s*)?(\w+)$/))links.push({a:m[1],b:m[3],label:m[2]??''});
   else throw Error('Unsupported '+row);
- }return {nodes,links};
+ }validateDecisionBranches(decisions,links.map(e=>({from:e.a,to:e.b,label:e.label})));return {nodes,links,decisions};
 }
 const key=(a,b)=>a+'→'+b;
 const points=a=>a.points.map(([x,y])=>[x+a.x,y+a.y]);
@@ -52,21 +54,26 @@ function layoutPhase(edges,by,labels,boxes,headers,peers=[]){
    }
  }
 }
-function sizeLabel(id,s){
- const t=value=>cvt([{type:'rectangle',id,x:0,y:0,width:W,height:H,label:{text:value,fontSize:19,fontFamily:6}}],{regenerateIds:false}).find(e=>e.type==='text');
- const single=t(s);if(single.text===s)return s;
- const words=s.split(/\s+/u);
- const choices=words.slice(1).map((_,j)=>[words.slice(0,j+1).join(' '),words.slice(j+1).join(' ')]).map(l=>({l,t:l.map(t)})).filter(({l,t})=>t.every((v,i)=>v.text===l[i]));
- choices.sort((a,b)=>Math.abs(a.t[0].width-a.t[1].width)-Math.abs(b.t[0].width-b.t[1].width));
- insist(choices.length,id+' : box label exceeds two intact-word lines');return choices[0].l.join('\n');
+function shape(id,positions,decisions){
+ const [x,y]=positions.get(id),diamond=decisions.has(id),width=diamond?DECISION_WIDTH:W,height=diamond?DECISION_HEIGHT:H;
+ return {id,type:diamond?'diamond':'rectangle',x:x+(W-width)/2,y:y+(H-height)/2,width,height};
 }
-function tree(g,positions,seen,depth){
+function sizeLabel(id,s,decision){
+ const b={type:decision?'diamond':'rectangle',id,x:0,y:0,width:decision?DECISION_WIDTH:W,height:decision?DECISION_HEIGHT:H};
+ const t=value=>cvt([{...b,label:{text:value,fontSize:19,fontFamily:6}}],{regenerateIds:false}).find(e=>e.type==='text');
+ const single=t(s);if(single.text===s&&diamondLabelFits(single,b))return s;
+ const words=s.split(/\s+/u);
+ const choices=words.slice(1).map((_,j)=>[words.slice(0,j+1).join(' '),words.slice(j+1).join(' ')]).map(l=>({l,t:l.map(t)})).filter(({l,t})=>t.every((v,i)=>v.text===l[i])).filter(({l})=>{if(!decision)return true;const v=t(l.join('\n'));return v.text===l.join('\n')&&diamondLabelFits(v,b);});
+ choices.sort((a,b)=>Math.abs(a.t[0].width-a.t[1].width)-Math.abs(b.t[0].width-b.t[1].width));
+ insist(choices.length,id+' : node label exceeds two intact-word lines');return choices[0].l.join('\n');
+}
+function tree(g,positions,seen,depth,decisions){
  insist(g.items?.length,'empty group '+g.id);let kids=[], max=depth;
  for(const n of g.items){
   if(typeof n==='string'){
    insist(positions.has(n)&&!seen.has(n),'invalid group assignment '+n);seen.add(n);
-   const [x,y]=positions.get(n);kids.push({bbox:[x,y,x+W,y+H]});
-  }else{const child=tree(n,positions,seen,depth+1);kids.push(child);max=Math.max(max,child.max);}
+   const b=shape(n,positions,decisions);kids.push({bbox:[b.x,b.y,b.x+b.width,b.y+b.height]});
+  }else{const child=tree(n,positions,seen,depth+1,decisions);kids.push(child);max=Math.max(max,child.max);}
  }
  const b=[Math.min(...kids.map(x=>x.bbox[0]))-16,Math.min(...kids.map(x=>x.bbox[1]))-45,Math.max(...kids.map(x=>x.bbox[2]))+16,Math.max(...kids.map(x=>x.bbox[3]))+18];
  for(let i=0;i<kids.length;i++)for(let j=i+1;j<kids.length;j++)if(kids[i].g&&kids[j].g)insist(!hit(kids[i].bbox,kids[j].bbox),'Sibling frames overlap: '+g.id);
@@ -81,7 +88,7 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
  pool.length=0;headings.length=0;
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});
  await mermaid.parse(src);
- const {nodes,links}=parse(src), labelBy=new Map([...nodes].map(([k,v])=>[k,sizeLabel(k,v)])), owner=new Map(), expected=[];
+ const {nodes,links,decisions}=parse(src), labelBy=new Map([...nodes].map(([k,v])=>[k,sizeLabel(k,v,decisions.has(k))])), owner=new Map(), expected=[];
  for(const g of phases)for(const n of g.nodes){insist(!owner.has(n)&&nodes.has(n),'Phase assignment '+n);owner.set(n,g.id);}
  insist(owner.size===nodes.size&&links.every(e=>owner.has(e.a)&&owner.has(e.b)),'Unmapped node');
  const transitions=links.filter(e=>owner.get(e.a)!==owner.get(e.b));
@@ -105,21 +112,23 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
    for(const [m,n] of fork.pairs)alignedPairs.push([fork.top[m],fork.lane[n]]);
    const positions=new Map(g.nodes.map(n=>[n,[92+grid.cols.get(n)*S,main.includes(n)?0:185]]));
    const seen=new Set(),root={id:g.id,title:`0${i+1}  ${g.name}`,items:sub[g.id]};
-   const pilot=tree(root,positions,seen,1);insist(seen.size===g.nodes.length,'Unmapped child');
+   const pilot=tree(root,positions,seen,1,decisions);insist(seen.size===g.nodes.length,'Unmapped child');
    const shift=top-pilot.bbox[1]+30;
    positions.forEach(p=>p[1]+=shift);
-   const group=tree(root,positions,new Set(),1);maxDepth=Math.max(maxDepth,group.max);
+   const group=tree(root,positions,new Set(),1,decisions);maxDepth=Math.max(maxDepth,group.max);
    group.bbox[0]=Math.min(44,group.bbox[0]);draw(group);
    phaseFrames.push(pool.find(e=>e.id==='group-'+g.id));
-   for(const n of g.nodes){const [x,y]=positions.get(n);rect(n,x,y,W,H,{label:labelBy.get(n)});}
+   for(const n of g.nodes){const b=shape(n,positions,decisions);rect(n,b.x,b.y,b.width,b.height,{label:labelBy.get(n),type:b.type});}
    for(const e of inside){
     const [x,y]=positions.get(e.a),[u,v]=positions.get(e.b), a=x+W/2,b=u+W/2;
     const entry=e.b===first&&e.a===fork.split, exit=e.a===last&&e.b===fork.join;
-    const detour=entry?[[a,y+H],[a,v-44],[b,v-44],[b,v]]:null;
-    const p=entry?[[a,y+H],[a,v+H/2],[u,v+H/2]]:
+    let detour=entry?[[a,y+H],[a,v-44],[b,v-44],[b,v]]:null;
+    let p=entry?[[a,y+H],[a,v+H/2],[u,v+H/2]]:
       exit?[[x+W,y+H/2],[b,y+H/2],[b,v+H]]:
       u>x?[[x+W,y+H/2],[u,v+H/2]]:
       [[a,y],[a,y-17],[b,v-17],[b,v]];
+    const from=shape(e.a,positions,decisions),to=shape(e.b,positions,decisions);
+    if(isDiamond(from)||isDiamond(to)){p=projectDiamondEnds(p,from,to);if(detour)detour=projectDiamondEnds(detour,from,to);}
     const id='edge-'+local++;
     arrow(id,p,e.a,e.b,e.label);
     expected.push({...e,id,path:p,detour,phase:g.id});
@@ -133,7 +142,7 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
  const right=Math.max(1170,...phaseFrames.map(f=>f.x+f.width+6));
  for(const f of phaseFrames)f.width=right-f.x;
  const scene=cvt(pool,{regenerateIds:false}), by=new Map(scene.map(x=>[x.id,x]));
- for(const [a,b] of alignedPairs)insist(by.get(a).x===by.get(b).x,'Unaligned peers '+a+' / '+b);
+ for(const [a,b] of alignedPairs)insist(by.get(a).x+by.get(a).width/2===by.get(b).x+by.get(b).width/2,'Unaligned peers '+a+' / '+b);
  const boxes=[...nodes.keys()].map(n=>by.get(n)), arrows=expected.map(e=>by.get(e.id)), labels=scene.filter(e=>e.type==='text'&&by.get(e.containerId)?.type==='arrow'), headers=headings.map(id=>by.get(id));
  const layout={centers:phases.flatMap(g=>layoutPhase(expected.filter(e=>e.phase===g.id),by,labels,boxes,headers,alignedPairs).centers)};
  insist(scene.filter(e=>e.type==='text').every(e=>e.strokeColor===I),'Non-black text');
@@ -141,10 +150,15 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub})=>{
  insist(!ports.offCenter.length,'Off-center single ports '+JSON.stringify(ports.offCenter));
  for(const n of boxes){
    const t=scene.find(e=>e.containerId===n.id);
-   insist(n.width===W&&n.height===H&&t.text===labelBy.get(n.id)&&t.text.split('\n').length<=2,'Box size or wrapping '+n.id);
+   insist(n.type===(decisions.has(n.id)?'diamond':'rectangle')&&n.width===(decisions.has(n.id)?DECISION_WIDTH:W)&&n.height===(decisions.has(n.id)?DECISION_HEIGHT:H)&&t.text===labelBy.get(n.id)&&t.text.split('\n').length<=2&&diamondLabelFits(t,n),'Box size or wrapping '+n.id);
  }
  for(const e of expected){
    const a=by.get(e.id);insist(a.startBinding?.elementId===e.a&&a.endBinding?.elementId===e.b&&!a.startArrowhead&&a.endArrowhead==='arrow','Binding or direction '+e.id);
+   const p=points(a);
+   for(const [id,point,adj] of [[e.a,p[0],p[1]],[e.b,p.at(-1),p.at(-2)]]){
+    const b=by.get(id);
+    if(isDiamond(b)){portOn(point,b,.51,adj);insist(!diamondInteriorHit(p,b,.51),'Route passes through decision '+id);}
+   }
    if(e.label)insist(labels.some(t=>t.containerId===e.id&&t.text===e.label&&t.strokeColor===I&&a.boundElements?.some(x=>x.id===t.id)),'Native label '+e.id);
    for(const n of [...boxes.filter(n=>n.id!==e.a&&n.id!==e.b),...headers])insist(!segs(points(a)).some(([p,q])=>hit(bounds(p,q),box(n))),'Arrow collides with '+n.id+' / '+key(e.a,e.b)+JSON.stringify([box(n),points(a)]));
  }

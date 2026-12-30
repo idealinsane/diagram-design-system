@@ -1,6 +1,7 @@
+import {diamondLabelFits} from './decision-shape.mjs';
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as convert,exportToSvg} from '@excalidraw/excalidraw';
-import {parseFree,routesFree,validateFreeRoutes,W,H,routeHits} from './free-plan.mjs';
+import {parseFree,routesFree,validateFreeRoutes,routeHits} from './free-plan.mjs';
 import {placeBound,addLabelBackings} from './native-labels.mjs';
 const ink='#1e1e1e', colors={red:'#c92a2a',blue:'#1864ab'};
 const require=(v,m)=>{if(!v)throw Error(m);};
@@ -14,10 +15,10 @@ export async function renderFree(source,config){
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);await document.fonts.ready;
  const skeleton=[],obstacles=[],texts=new Map();
  const measure=(value,size=17)=>convert([{type:'text',id:'width-probe',x:0,y:0,text:value,fontSize:size,fontFamily:6}],{regenerateIds:false})[0];
- const box=n=>({...style,type:'rectangle',id:n.id,x:n.x,y:n.y,width:W,height:H,strokeColor:colors[n.emphasis]??ink,strokeWidth:n.emphasis?2.5:1.6});
+ const box=n=>({...style,type:n.type,id:n.id,x:n.x,y:n.y,width:n.width,height:n.height,strokeColor:colors[n.emphasis]??ink,strokeWidth:n.emphasis?2.5:1.6});
  const fits=(n,label)=>{
   const t=convert([{...box(n),label:{text:label,fontSize:18,fontFamily:6,strokeColor:ink}}],{regenerateIds:false}).find(e=>e.type==='text');
-  return t&&t.text===label&&t.width<=W-12&&t.height<=H-12?t.width:Infinity;
+  return t&&t.text===label&&t.width<=n.width-12&&t.height<=n.height-12&&diamondLabelFits(t,box(n))?t.width:Infinity;
  };
  for(const n of nodes.values()){
   const words=n.label.split(/\s+/u),normalized=words.join(' ');
@@ -55,12 +56,12 @@ export async function renderFree(source,config){
   const scene=convert(candidateSkeleton,{regenerateIds:false}),by=new Map(scene.map(e=>[e.id,e]));
   require(scene.length===by.size,'Duplicate scene element ID');
   const boxes=[...nodes.keys()].map(id=>by.get(id)),arrows=routes.map(r=>by.get(r.id));
-  require(boxes.every(b=>b?.width===W&&b.height===H),'Node changed size');
+  require(boxes.every(b=>b&&b.width===nodes.get(b.id).width&&b.height===nodes.get(b.id).height&&b.type===nodes.get(b.id).type),'Node changed size');
   const native=scene.filter(e=>e.type==='text'&&by.get(e.containerId)?.type==='arrow');
   require(native.length===edges.filter(e=>e.label).length,'Lost arrow label');
   for(const n of nodes.values()){
    const t=scene.find(e=>e.type==='text'&&e.containerId===n.id);
-   require(t?.text===texts.get(n.id)&&equalText(t.text,n.label.replace(/\s+/gu,' ')),'Node label changed: '+n.id);
+   require(t?.text===texts.get(n.id)&&equalText(t.text,n.label.replace(/\s+/gu,' '))&&diamondLabelFits(t,by.get(n.id)),'Node label changed: '+n.id);
   }
   const headerIds=new Set(obstacles.map(o=>o.id)),headers=scene.filter(e=>headerIds.has(e.id));
   require(headers.length===obstacles.length,'Lost heading');

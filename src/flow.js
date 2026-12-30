@@ -1,4 +1,5 @@
-import {checkCenteredPorts} from "./port-centers.mjs";
+import {isDiamond,isNodeShape,diamondLabelFits,diamondInteriorHit} from './decision-shape.mjs';
+import {checkCenteredPorts,portOn} from "./port-centers.mjs";
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as convert,exportToSvg} from '@excalidraw/excalidraw';
 import {relayout} from './layout.js';
@@ -34,13 +35,13 @@ export const renderFlow=async(source,config)=>{
  const initial=relayout(input,settings), nodes=new Map(initial.els.filter(e=>initial.nodes.has(e.id)).map(e=>[e.id,e]));
  const width=(id,phrase)=>{
   const e=nodes.get(id), t=convert([{...e,label:{...e.label,text:phrase}}],{regenerateIds:false}).find(e=>e.type==='text');
-  return !t||t.text.includes('\n')?Infinity:t.width;
+  return !t||t.text.includes('\n')||!diamondLabelFits(t,e)?Infinity:t.width;
  };
  const display=new Map();
  for(const [id,raw] of initial.nodes){
   const words=raw.trim().split(/\s+/u), text=words.join(' ');
   if(Number.isFinite(width(id,text))){display.set(id,text);continue;}
-  const options=words.slice(1).map((_,i)=>[words.slice(0,i+1).join(' '),words.slice(i+1).join(' ')]).map(lines=>({lines,w:lines.map(s=>width(id,s))})).filter(x=>x.w.every(Number.isFinite));
+  const options=words.slice(1).map((_,i)=>[words.slice(0,i+1).join(' '),words.slice(i+1).join(' ')]).map(lines=>({lines,w:lines.map(s=>width(id,s))})).filter(x=>x.w.every(Number.isFinite)).filter(x=>{const e=nodes.get(id);if(!isDiamond(e))return true;const t=convert([{...e,label:{...e.label,text:x.lines.join('\n')}}],{regenerateIds:false}).find(e=>e.type==='text');return t?.text===x.lines.join('\n')&&diamondLabelFits(t,e);});
   options.sort((a,b)=>Math.abs(a.w[0]-a.w[1])-Math.abs(b.w[0]-b.w[1]));
   if(!options.length)fail(id+' 노드가 어절 단위 두 줄에 들어가지 않음: '+raw);
   display.set(id,options[0].lines.join('\n'));
@@ -56,8 +57,8 @@ export const renderFlow=async(source,config)=>{
  const scene=convert(graph.els,{regenerateIds:false});
  const layout=placeBound(scene,{peers:graph.peers});
  const arrows=scene.filter(e=>e.type==='arrow'), byId=new Map(scene.map(e=>[e.id,e]));
- const boxes=scene.filter(e=>e.type==='rectangle'&&graph.nodes.has(e.id));
- if(arrows.length!==graph.edges.length||boxes.length!==graph.nodes.size||!boxes.every(b=>b.width===156&&b.height===83))fail('요소 또는 박스 크기가 달라졌습니다');
+ const boxes=scene.filter(e=>isNodeShape(e)&&graph.nodes.has(e.id));
+ if(arrows.length!==graph.edges.length||boxes.length!==graph.nodes.size||!boxes.every(b=>{const e=graph.els.find(s=>s.id===b.id);return b.width===e.width&&b.height===e.height&&b.type===e.type;}))fail('요소 또는 박스 크기가 달라졌습니다');
  const bound=scene.filter(e=>e.type==='text'&&byId.get(e.containerId)?.type==='arrow');
  if(bound.length!==graph.edges.filter(e=>e.label).length)fail('라벨 수 차이');
  for(const [i,e] of graph.edges.entries()){
@@ -67,14 +68,19 @@ export const renderFlow=async(source,config)=>{
    if(!t||!a.boundElements?.some(k=>k.type==='text'&&k.id===t.id)||normal(t.text)!==normal(e.label)||t.strokeColor!=='#1e1e1e')fail('라벨 연결 오류: '+i);
   }
   const p=points(a), pairs=[[p[0],byId.get(e.from)],[p.at(-1),byId.get(e.to)]];
-  for(const [[x,y],b] of pairs){
-   const gap=Math.max(b.x-x,x-b.x-b.width,b.y-y,y-b.y-b.height);
-   if(gap < -0.01||gap > 0.51)fail('끝점이 테두리와 맞지 않음: '+i);
+  for(const [j,[[x,y],b]] of pairs.entries()){
+   if(isDiamond(b)){
+    portOn([x,y],b,.51,j?p.at(-2):p[1]);
+    if(diamondInteriorHit(p,b,.51))fail('화살표가 마름모 내부를 통과: '+i);
+   }else{
+    const gap=Math.max(b.x-x,x-b.x-b.width,b.y-y,y-b.y-b.height);
+    if(gap < -0.01||gap > 0.51)fail('끝점이 테두리와 맞지 않음: '+i);
+   }
   }
   if(boxes.some(b=>b.id!==e.from&&b.id!==e.to&&segs(p).some(([u,v])=>extendsInto(u,v,[b.x+1,b.y+1,b.x+b.width-1,b.y+b.height-1]))))fail('화살표가 박스를 가로지름: '+i);
  }
  for(const t of scene.filter(e=>e.type==='text'&&graph.nodes.has(e.containerId))){
-  if(t.text!==display.get(t.containerId)||t.text.split('\n').length>2)fail('노드 라벨 줄바꿈 오류: '+t.containerId);
+  if(t.text!==display.get(t.containerId)||t.text.split('\n').length>2||!diamondLabelFits(t,byId.get(t.containerId)))fail('노드 라벨 줄바꿈 오류: '+t.containerId);
  }
  let crossings=0, overlaps=0;
  for(let i=0;i<arrows.length;i++)for(let j=i+1;j<arrows.length;j++){const r=relation(points(arrows[i]),points(arrows[j]));crossings+=r.crossing;overlaps+=r.overlap;}

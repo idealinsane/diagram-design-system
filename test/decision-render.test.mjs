@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {portOn,checkCenteredPorts} from '../src/port-centers.mjs';
+import {diamondLabelFits,diamondInteriorHit} from '../src/decision-shape.mjs';
+const cli=fileURLToPath(new URL('../cli.mjs',import.meta.url));
+const source='flowchart LR\nA["신청 접수"]\nB{"정보 존재?"}\nC["자동 심사"]\nD["결과 기록"]\nU["정보 요청"]\nA --> B\nB -->|예| C\nB -->|아니오| U\nC --> D\nU --> D';
+for(const mode of ['free','flow','hierarchy']){
+ test(mode+': explicit native decision, shape-aware binding and intact labels',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'dds-decision-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const p=n=>join(dir,n);
+  const graph=mode==='free'?source.replace('flowchart LR','flowchart TB').replace('정보 존재?','인증 정보 존재?'):source;
+  const cfg=mode==='free'?{positions:{A:[1,0],B:[1,1],C:[0,2],U:[2,2],D:[1,3]}}:mode==='flow'?{main:['A','B','C','D']}:{phases:[{id:'p',name:'처리',nodes:['A','B','C','D','U']}],main_path:['A','B','C','D'],hierarchy:{p:['A','B','C','D','U']}};
+  writeFileSync(p('source.mmd'),graph);writeFileSync(p('config.json'),JSON.stringify(cfg));
+  const run=name=>execFileSync(process.execPath,[cli,mode,p('source.mmd'),p('config.json'),p(name+'.excalidraw'),'--svg',p(name+'.svg')],{stdio:'pipe'});
+  run('valid');
+  const {elements}=JSON.parse(readFileSync(p('valid.excalidraw'),'utf8')),by=new Map(elements.map(e=>[e.id,e]));
+  const d=by.get('B'),label=elements.find(e=>e.type==='text'&&e.containerId==='B');
+  assert.equal(d.type,'diamond');assert.equal(d.width,200);assert.equal(d.height,120);assert.ok(diamondLabelFits(label,d));
+  assert.equal(label.text.replace(/\n/g,' '),mode==='free'?'인증 정보 존재?':'정보 존재?');
+  assert.equal(by.get('A').type,'rectangle');assert.equal(by.get('A').width,156);assert.equal(by.get('A').height,83);
+  const arrows=elements.filter(e=>e.type==='arrow'&&e.startBinding&&e.endBinding);
+  assert.equal(arrows.length,5);assert.ok(!checkCenteredPorts(arrows,['A','B','C','D','U'].map(id=>by.get(id))).offCenter.length);
+  const seen=[];
+  for(const a of arrows){
+   const from=a.startBinding.elementId,to=a.endBinding.elementId;if(from!=='B'&&to!=='B')continue;
+   const points=a.points.map(([x,y])=>[a.x+x,a.y+y]),start=from==='B';
+   assert.doesNotThrow(()=>portOn(start?points[0]:points.at(-1),d,.51,start?points[1]:points.at(-2)));
+   assert.equal(diamondInteriorHit(points,d,.51),false);
+   if(start){const label=elements.find(e=>e.type==='text'&&e.containerId===a.id);seen.push(label.text);assert.ok(a.boundElements.some(e=>e.id===label.id));}
+  }
+  assert.deepEqual(seen.sort(),['아니오','예'].sort());
+  assert.match(readFileSync(p('valid.svg'),'utf8'),/정보/);
+  writeFileSync(p('source.mmd'),graph.replace('|아니오|','|예|'));
+  assert.throws(()=>run('bad'),/Decision requires/);assert.ok(!existsSync(p('bad.svg'))&&!existsSync(p('bad.excalidraw')));
+ });
+}
