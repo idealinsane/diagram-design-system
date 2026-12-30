@@ -68,7 +68,10 @@ export async function renderFree(source,config){
   const headerIds=new Set(obstacles.map(o=>o.id)),headers=scene.filter(e=>headerIds.has(e.id));
   require(headers.length===obstacles.length,'Lost heading');
   const routeScene=scene.filter(e=>!e.id.startsWith('free-group-'));
-  placeBound(routeScene,{preferHorizontal:true,obstacles:headers});
+  // Try label positions clear of group boundaries before changing the route.
+  // The boundary is transparent to arrows, but must not run through a label.
+  placeBound(routeScene,{preferHorizontal:true,preferStraight:true,obstacles:headers,acceptLabel:([x,y,r,b])=>
+   groups.every(g=>!hit(g,{x,y,width:r-x,height:b-y})||(x>g.x&&y>g.y&&r<g.x+g.width&&b<g.y+g.height))});
   for(const [i,a] of arrows.entries()){
    const e=edges[i];
    require(a?.startBinding?.elementId===e.from&&a.endBinding?.elementId===e.to&&!a.startArrowhead&&a.endArrowhead===(e.directed?'arrow':null),'Changed edge direction or binding: '+e.id);

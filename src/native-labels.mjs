@@ -71,7 +71,7 @@ function alignPeerLabels(peers, runs, arrows, boxes, placed,preserveEnd){
  return aligned;
 }
 export class LabelPlacementError extends Error {}
-export function placeBound(elements,{preferHorizontal=false,preferStraight=false,preserveEnd=false,obstacles=[],peers=[]}={}){
+export function placeBound(elements,{preferHorizontal=false,preferStraight=false,preserveEnd=false,obstacles=[],peers=[],acceptLabel=()=>true}={}){
  const arrows=new Map(elements.filter(x=>x.type==='arrow').map(e=>[e.id,{e,p:abs(e)}]));
  const boxes=elements.filter(e=>isNodeShape(e)&&e.id!=='exception-lane').map(e=>({id:e.id,b:rect(e.x,e.y,e.width,e.height,3)}));
  const labels=elements.filter(x=>x.type==='text'&&arrows.has(x.containerId)).sort((a,b)=>b.width-a.width||a.containerId.localeCompare(b.containerId,'en'));
@@ -128,7 +128,7 @@ export function placeBound(elements,{preferHorizontal=false,preferStraight=false
     const [u,v]=ss[j];if(Math.hypot(v[0]-u[0],v[1]-u[1])<20)continue;
     for(const q of [0.5,0.38,0.62,0.25,0.75]){
      const {at,p}=centered(cand.p,j,q,preserveEnd), b=rect(at[0]-t.width/2,at[1]-t.height/2,t.width,t.height,2);
-     if(boxes.some(x=>hit(b,x.b))||placed.some(x=>hit(b,x.b)))continue;
+     if(!acceptLabel(b)||boxes.some(x=>hit(b,x.b))||placed.some(x=>hit(b,x.b)))continue;
      if(other.some(x=>segs(x.p).some(s=>hit(b,segBox(s,3)))))continue;
      const endpoint=cand.p.at(-1), predecessor=cand.p.at(-2), len=Math.hypot(predecessor[0]-endpoint[0],predecessor[1]-endpoint[1])||1;
      if(hit(b,segBox([endpoint,along(endpoint,predecessor,Math.min(1,12/len))],5)))continue;

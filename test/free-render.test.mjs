@@ -81,3 +81,26 @@ test('compact CLI shortens unlabeled runs and expands only the intervals require
  assert.ok(a.boundElements.some(e=>e.id===label.id));
  for(const id of ['A','B','C','D','E','F']){assert.equal(by.get(id).width,156);assert.equal(by.get(id).height,83);}
 });
+
+test('group handoff labels stay on the straight TB axis before trying side ports',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-group-handoff-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const p=n=>join(dir,n);
+ // Independent order-workflow author: cancel, retry, and alternative pickup.
+ writeFileSync(p('source.mmd'),"flowchart TB\nA[\"주문 접수\"]\nB{\"재고 충분?\"}\nC[\"주문 취소\"]\nD[\"결제 요청\"]\nE{\"승인 성공?\"}\nF[\"결제 재시도\"]\nG{\"수령 방식?\"}\nH[\"택배 출고\"]\nI[\"방문수령\"]\nJ[\"배송 완료\"]\nK[\"수령 완료\"]\nA --> B\nB -->|충분| D\nB -->|부족| C\nD --> E\nE -->|성공| G\nE -->|실패| F\nF --> D\nG -->|택배| H\nG -->|방문| I\nH --> J\nI --> K");
+ writeFileSync(p('config.json'),JSON.stringify({"spacing":"compact","positions":{"A":[1,0],"B":[1,1],"C":[2,1],"D":[1,2],"E":[1,3],"F":[2,2],"G":[1,4],"H":[0,5],"I":[2,5],"J":[0,6],"K":[2,6]},"groups":[{"id":"order","title":"주문 확인","nodes":["A","B","C"]},{"id":"payment","title":"결제","nodes":["D","E","F"]},{"id":"fulfillment","title":"출고·수령","nodes":["G","H","I"]},{"id":"completion","title":"완료","nodes":["J","K"]}]}));
+ execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8')),by=new Map(elements.map(e=>[e.id,e]));
+ assert.equal(elements.filter(e=>e.type==='arrow').length,11);
+ const frames=elements.filter(e=>e.id.startsWith('free-group-'));
+ assert.equal(frames.length,4);
+ for(const [i,from,to,label] of [[1,'B','D','충분'],[4,'E','G','성공']]){
+  const a=by.get('free-edge-'+i), start=by.get(from),end=by.get(to);
+  assert.equal(a.startBinding.elementId,from);assert.equal(a.endBinding.elementId,to);
+  assert.ok(a.points.every(([x])=>x===a.points[0][0]),'handoff should stay vertical: '+a.id);
+  assert.ok(Math.abs(a.y+a.points[0][1]-(start.y+start.height))<=.51);
+  assert.ok(Math.abs(a.y+a.points.at(-1)[1]-end.y)<=.51);
+  const text=elements.find(e=>e.containerId===a.id&&e.type==='text');
+  assert.equal(text.text,label);
+  assert.ok(frames.every(g=>text.x+text.width<=g.x||text.x>=g.x+g.width||text.y+text.height<=g.y||text.y>=g.y+g.height||
+   (text.x>g.x&&text.y>g.y&&text.x+text.width<g.x+g.width&&text.y+text.height<g.y+g.height)));
+ }
+});
