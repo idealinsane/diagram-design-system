@@ -97,7 +97,7 @@ export const renderFlow=async(source,config)=>{
  if(!/^flowchart LR\s*\n/.test(source))fail('지원 문법: flowchart LR');
  const input=source.trimEnd()+'\nclass '+config.main.join(',')+' main';
  const compact=checkSpacing(config.spacing);
- const settings={...params,column_pairs:config.column_pairs};
+ const settings={...params,column_pairs:config.column_pairs,requireMainPath:compact};
  const initial=relayout(input,{...settings,geometryOnly:compact}), nodes=new Map(initial.els.filter(e=>initial.nodes.has(e.id)).map(e=>[e.id,e]));
  const width=(id,phrase)=>{
   const e=nodes.get(id), t=convert([{...e,label:{...e.label,text:phrase}}],{regenerateIds:false}).find(e=>e.type==='text');

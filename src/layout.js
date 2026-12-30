@@ -15,6 +15,10 @@ export function relayout(source, options = {}) {
   else throw Error("Unsupported input: "+line);
  }
  if(!main.length||new Set(main).size!==main.length||main.some(x=>!nodes.has(x))||edges.some(e=>!nodes.has(e.from)||!nodes.has(e.to))) throw Error("Invalid graph");
+ if(options.requireMainPath)for(let i=1;i<main.length;i++){
+  const from=main[i-1],to=main[i];
+  if(!edges.some(e=>e.from===from&&e.to===to))throw Error('Main path has no directed edge: '+from+' -> '+to);
+ }
  validateDecisionBranches(decisions,edges);
  const W=156,H=options.mainHeight??52,XH=options.otherHeight??52,S=266, delta=H-52,compact=options.spacing==='compact',crossLane=edges.filter(e=>main.includes(e.from)!==main.includes(e.to)).length,shrink=compact&&crossLane<=4?30:0,Y=266+delta-shrink, ink="#1e1e1e", gray="#8e8e8e",blue="#1864ab",red="#c92a2a";
  const pos=new Map(), els=[], mainSet=new Set(main);

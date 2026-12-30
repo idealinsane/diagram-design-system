@@ -21,3 +21,11 @@ class A,B main`,options);
  assert.equal(els.some(e=>e.id==='exception-lane'),true);
  assert.equal(els.some(e=>e.id==='exception-title'),true);
 });
+
+test('compact flow requires a real directed main path, not all branch nodes in declaration order',()=>{
+ const source='flowchart LR\nA["접수"]\nB["검사 A"]\nC["검사 B"]\nD["취합"]\nA --> B\nA --> C\nB --> D\nC --> D\nclass ';
+ const strict={...options,geometryOnly:true,requireMainPath:true};
+ assert.doesNotThrow(()=>relayout(source+'A,B,D main',strict));
+ assert.throws(()=>relayout(source+'A,B,C,D main',strict),/Main path has no directed edge: B -> C/);
+ assert.throws(()=>relayout(source+'D,B,A main',strict),/Main path has no directed edge: D -> B/);
+});
