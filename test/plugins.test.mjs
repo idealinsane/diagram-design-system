@@ -15,7 +15,7 @@ const read = (name, dir = root) => readFileSync(join(dir, name), 'utf8');
 const json = (name, dir) => JSON.parse(read(name, dir));
 const sync = (dir, arg) => execFileSync(process.execPath, [join(dir, script), arg], { stdio: 'pipe' });
 
-test('both private marketplaces install the same root with one identity and version', () => {
+test('both Git marketplaces install the same root with one identity and version', () => {
   sync(root, '--check');
   const [claude, codex] = manifests.map((name) => json(name));
   const [a, b] = catalogs.map((name) => json(name));
