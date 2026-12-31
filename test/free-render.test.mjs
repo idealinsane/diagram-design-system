@@ -101,6 +101,10 @@ test('group handoff labels stay on the straight TB axis before trying side ports
  for(const a of elements.filter(e=>e.type==='arrow')){
   const from=by.get(a.startBinding.elementId),to=by.get(a.endBinding.elementId),delta=to.y+to.height/2-from.y-from.height/2;
   assert.ok(delta*(a.points.at(-1)[1]-a.points.at(-2)[1])>=0,'TB tip must not oppose progress');
+  if(delta<0){
+   const ps=a.points.map(([x,y])=>[a.x+x,a.y+y]),port=portOn(ps.at(-1),to,.51,ps.at(-2));
+   assert.equal(port.side,'bottom');assert.ok(ps.at(-1)[1]<ps.at(-2)[1],'TB return tip points up');
+  }
  }
  const frames=elements.filter(e=>e.id.startsWith('free-group-'));
  assert.equal(frames.length,4);

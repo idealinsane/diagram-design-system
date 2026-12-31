@@ -44,7 +44,7 @@ test('progress follows the primary axis; real reverse edges prefer auxiliary fac
   ['LR',[0,0],[1,3],['right','left']],
   ['LR',[1,3],[0,0],['top','bottom']],
   ['LR',[0,2],[0,0],['top','bottom']],
-  ['TB',[1,3],[0,0],['left','right']],
+  ['TB',[1,3],[0,0],['left','bottom']],
   ['TB',[0,0],[2,0],['right','left']]
  ]){
   const g=parseFree('flowchart '+direction+'\nA["A"]\nB["B"]\nA --> B',{positions:{A:from,B:to}});
@@ -154,7 +154,7 @@ test('reserve forward vertex and arrival face; route feedback along secondary ax
   assert.deepEqual([incoming.startSide,incoming.endSide],forward);
   assert.deepEqual([main.startSide,main.endSide],forward);assert.equal(main.pts.length,2);
   assert.equal(branch.startSide,auxiliary[0]);
-  assert.deepEqual([feedback.startSide,feedback.endSide],auxiliary.slice().reverse());
+  assert.deepEqual([feedback.startSide,feedback.endSide],direction==='TB'?['left','bottom']:auxiliary.slice().reverse());
   assert.equal(feedback.from,'R');assert.equal(feedback.to,'A');
   assert.equal(validateFreeRoutes(routes,g),0);assert.deepEqual(routesFree(g),routes);
  }
@@ -215,9 +215,21 @@ test('diagonal feedback uses an unused diamond vertex rather than sharing its di
   const grid=p=>direction==='LR'?p:[p[1],p[0]];
   const g=parseFree('flowchart '+direction+'\nA["Develop"]\nB["Review"]\nD{"Revise?"}\nE["Release"]\nA --> B\nB --> D\nD -->|yes| A\nD -->|no| E',{positions:{A:grid([0,0]),B:grid([1,0]),D:grid([1,1]),E:grid([2,1])}});
   const r=routesFree(g),d=g.nodes.get('D');
-  assert.deepEqual([r[2].startSide,r[2].endSide],direction==='LR'?['left','bottom']:['top','right']);
+  assert.deepEqual([r[2].startSide,r[2].endSide],direction==='LR'?['left','bottom']:['top','bottom']);
   assert.equal(portOn(r[2].pts[0],d,.01,r[2].pts[1]).offset,0);
   assert.equal(portOn(r[1].pts.at(-1),d,.01,r[1].pts.at(-2)).offset,0);
   assert.equal(r[2].to,'A');assert.equal(validateFreeRoutes(r,g),0);
  }
+});
+
+test('TB true return always enters below, including when the preferred source side is blocked',()=>{
+ const src='flowchart TB\nA["Retry"]\nB["Earlier"]\nA --> B';
+ const g=parseFree(src,{positions:{A:[1,2],B:[0,0]}});
+ const a=g.nodes.get('A'),b=g.nodes.get('B'),blocks=[{id:'left',x:a.x-35,y:a.y+a.height/2-10,width:30,height:20}];
+ const [r]=routesFree(g,blocks);
+ assert.equal(r.endSide,'bottom');assert.notEqual(r.startSide,'left');
+ assert.ok(r.pts.at(-1)[1]<r.pts.at(-2)[1]);
+ assert.equal(validateFreeRoutes([r],g,blocks),0);
+ const bottom={id:'bottom',x:b.x+b.width/2-20,y:b.y+b.height+3,width:40,height:26};
+ assert.throws(()=>routesFree(g,[bottom]),/No valid route assignment/);
 });
