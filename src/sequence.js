@@ -12,7 +12,7 @@ export function parseSequence(source){
   }else if(m=line.match(/^alt\s+(.+)$/)){
    if(open)throw Error('중첩 alt는 이번 버전에서 미지원');open={start:events.length,branches:0};events.push({type:'alt',text:m[1]});
   }else if(m=line.match(/^else\s+(.+)$/)){
-   if(!open||open.branches)throw Error('else 위치가 잘못됨');open.branches++;events.push({type:'else',text:m[1]});
+   if(!open)throw Error('else 위치가 잘못됨');open.branches++;events.push({type:'else',text:m[1]});
   }else if(line==='end'){if(!open)throw Error('닫을 분기가 없습니다');blocks.push({...open,end:events.length});open=null;events.push({type:'end'});}
   else throw Error('지원하지 않는 문법, 줄 '+(i+2)+': '+line);
  }

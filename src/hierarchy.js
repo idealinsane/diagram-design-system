@@ -81,6 +81,19 @@ function sizeLabel(id,s,decision){
  }
  throw Error(id+' : node label exceeds two intact-word lines in fixed geometry');
 }
+// Measure the real typeface, keeping original words intact. No silent truncation.
+function headingText(value,width,fontSize){
+ const measure=text=>cvt([{type:'text',id:'measure-heading',x:0,y:0,text,fontSize,fontFamily:6}],{regenerateIds:false})[0];
+ const single=measure(value);
+ if(single.width<=width)return {text:value,height:single.height};
+ const candidates=[...value.matchAll(/ +/g)].map(m=>{
+  const lines=[value.slice(0,m.index),value.slice(m.index+m[0].length)];
+  const widths=lines.map(l=>measure(l).width);
+  return {text:lines.join('\n'),widths,diff:Math.abs(widths[0]-widths[1])};
+ }).filter(c=>c.widths.every(w=>w<=width)).sort((a,b)=>a.diff-b.diff);
+ insist(candidates.length,'Heading does not fit within two whole-word lines: '+value);
+ return {text:candidates[0].text,height:measure(candidates[0].text).height};
+}
 function tree(g,positions,seen,depth,decisions){
  insist(g.items?.length,'empty group '+g.id);let kids=[], max=depth;
  for(const n of g.items){
@@ -89,13 +102,15 @@ function tree(g,positions,seen,depth,decisions){
    const b=shape(n,positions,decisions);kids.push({bbox:[b.x,b.y,b.x+b.width,b.y+b.height]});
   }else{const child=tree(n,positions,seen,depth+1,decisions);kids.push(child);max=Math.max(max,child.max);}
  }
- const b=[Math.min(...kids.map(x=>x.bbox[0]))-16,Math.min(...kids.map(x=>x.bbox[1]))-45,Math.max(...kids.map(x=>x.bbox[2]))+16,Math.max(...kids.map(x=>x.bbox[3]))+18];
+ const left=Math.min(...kids.map(x=>x.bbox[0]))-16,right=Math.max(...kids.map(x=>x.bbox[2]))+16;
+ const caption=headingText(g.title,right-left-16,depth===1?21:16);
+ const b=[left,Math.min(...kids.map(x=>x.bbox[1]))-Math.max(45,Math.ceil(caption.height)+12),right,Math.max(...kids.map(x=>x.bbox[3]))+18];
  for(let i=0;i<kids.length;i++)for(let j=i+1;j<kids.length;j++)if(kids[i].g&&kids[j].g)insist(!hit(kids[i].bbox,kids[j].bbox),'Sibling frames overlap: '+g.id);
- return {g,bbox:b,kids,depth,max};
+ return {g,bbox:b,kids,depth,max,caption};
 }
-function draw(t){if(!t.g)return;const {id,title}=t.g,[x,y,r,b]=t.bbox;
+function draw(t){if(!t.g)return;const {id}=t.g,[x,y,r,b]=t.bbox;
  rect('group-'+id,x,y,r-x,b-y,{color:t.depth===1?'#cfcfcf':'#dcdcdc',fill:t.depth===1?'#f5f5f5':t.depth===2?'#fcfcfc':'#f3f3f3'});
- text('title-'+id,x+8,y+4,title,t.depth===1?21:16,I);headings.push('title-'+id);
+ text('title-'+id,x+8,y+4,t.caption.text,t.depth===1?21:16,I);headings.push('title-'+id);
  t.kids.forEach(draw);
 }
 export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub,spacing})=>{
@@ -114,12 +129,14 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub,spacing})
  insist(transitions.length===phases.length-1,'Invalid phase transitions');
  text('overview-title',44,14,'전체 흐름',25);
  const ow=238,gap=compact?32:58;
+ const overview=phases.map((g,i)=>headingText(`0${i+1}  ${g.name}`,ow-20,19));
+ const oh=Math.max(55,...overview.map(c=>Math.ceil(c.height)+12));
  for(const [i,g] of phases.entries()){
    const x=44+i*(ow+gap);
-   rect('overview-'+g.id,x,56,ow,55,{label:`0${i+1}  ${g.name}`,color:'#c6c6c6',fill:'#f5f5f5'});
-   if(i)arrow('overview-arrow-'+i,[[x-gap+6,83.5],[x-6,83.5]]);
+   rect('overview-'+g.id,x,56,ow,oh,{label:overview[i].text,color:'#c6c6c6',fill:'#f5f5f5'});
+   if(i)arrow('overview-arrow-'+i,[[x-gap+6,56+oh/2],[x-6,56+oh/2]]);
  }
- let top=compact?135:158,maxDepth=0, local=0;
+ let top=(compact?135:158)+oh-55,maxDepth=0, local=0;
  const phaseFrames=[], alignedPairs=[];
  for(const [i,g] of phases.entries()){
    const main=main_path.filter(n=>owner.get(n)===g.id), alt=g.nodes.filter(n=>!main.includes(n)), inside=links.filter(e=>owner.get(e.a)===g.id&&owner.get(e.b)===g.id);
@@ -164,6 +181,14 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub,spacing})
  for(const f of phaseFrames)f.width=right-f.x;
  const scene=cvt(pool,{regenerateIds:false}), by=new Map(scene.map(x=>[x.id,x]));
  for(const [a,b] of alignedPairs)insist(by.get(a).x+by.get(a).width/2===by.get(b).x+by.get(b).width/2,'Unaligned peers '+a+' / '+b);
+ for(const [i,g] of phases.entries()){
+   const b=by.get('overview-'+g.id),t=scene.find(e=>e.containerId===b.id);
+   insist(b.width===ow&&b.height===oh&&t?.text===overview[i].text&&t.x>=b.x&&t.x+t.width<=b.x+b.width&&t.y>=b.y&&t.y+t.height<=b.y+b.height,'Overview box or heading changed: '+g.id);
+ }
+ for(const id of headings){
+   const t=by.get(id),f=by.get(id.replace(/^title-/,'group-'));
+   insist(t.x>=f.x+7&&t.x+t.width<=f.x+f.width-7&&t.y+t.height<=f.y+f.height,'Group heading outside frame: '+id);
+ }
  const boxes=[...nodes.keys()].map(n=>by.get(n)), arrows=expected.map(e=>by.get(e.id)), labels=scene.filter(e=>e.type==='text'&&by.get(e.containerId)?.type==='arrow'), headers=headings.map(id=>by.get(id));
  // Check actual native geometry before placing labels or validating ports.
  for(const n of boxes)insist(n.width===(decisions.has(n.id)?DECISION_WIDTH:W)&&n.height===(decisions.has(n.id)?DECISION_HEIGHT:H),'Node changed size after preflight: '+n.id);

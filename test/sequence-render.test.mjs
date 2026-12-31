@@ -132,3 +132,26 @@ test('sequence rejects one oversized unbreakable word rather than splitting or e
  const messages=[{from:'A',to:'B',text:'조회',role:'request'}];
  assert.throws(()=>render(source,{spacing:'compact',messages}),e=>/참여자 이름이 어절 단위 두 줄에 들어가지 않음/.test(String(e.stderr)));
 });
+
+test('sequence: three or more mutually exclusive branch guards preserve order, messages and frame',()=>{
+ const outcomes=[['인증 성공','로그인 완료'],['비밀번호 불일치','인증 실패'],['계정 잠김','잠금 안내'],['추가 인증 필요','인증 요청 안내']];
+ const messages=[{from:'U',to:'S',text:'로그인',role:'request'},...outcomes.map(([,text])=>({from:'S',to:'U',text,role:'response'}))];
+ const source=['sequenceDiagram','participant U as 사용자','participant S as 인증 서비스','U->>S: 로그인',
+  ...outcomes.flatMap(([guard,message],i)=>[(i?'else ':'alt ')+guard,'S-->>U: '+message]),'end'].join('\n');
+ const {elements,svg}=render(source,{spacing:'compact',messages});
+ const byId=id=>elements.find(e=>e.id===id);
+ const guards=elements.filter(e=>e.type==='text'&&e.id.startsWith('guard-')).sort((a,b)=>a.y-b.y);
+ assert.deepEqual(guards.map(e=>e.text),outcomes.map(([guard],i)=>(i?'또는 · ':'조건 · ')+guard));
+ assert.equal(elements.filter(e=>e.type==='rectangle'&&e.id.startsWith('frame-')).length,1);
+ assert.equal(elements.filter(e=>e.type==='line'&&e.id.startsWith('divider-')).length,outcomes.length-1);
+ const arrows=elements.filter(e=>e.type==='arrow').sort((a,b)=>a.y-b.y);
+ assert.equal(arrows.length,messages.length);
+ const frame=byId('frame-0');
+ for(const [i,a] of arrows.entries()){
+  const label=elements.find(e=>e.containerId===a.id);
+  assert.equal(label.text,messages[i].text);assert.ok(a.boundElements.some(b=>b.id===label.id));
+  assert.equal(a.strokeStyle,i?'dashed':'solid');
+  assert.ok(svg.includes(messages[i].text));
+  if(i)assert.ok(a.y>guards[i-1].y&&a.y<frame.y+frame.height);
+ }
+});
