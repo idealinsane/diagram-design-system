@@ -7,7 +7,7 @@
     {
       "name": "diagram-design-system",
       "source": ".",
-      "description": "Mermaid와 JSON 설정, 구조화된 판단 모델을 편집 가능한 Excalidraw 장면과 SVG·PNG로 변환합니다. 순서도, 판단 근거도, 계층도, 시퀀스, 토폴로지, 자료구조, 타임라인, 메모리 배치, 자유형 다이어그램을 지원합니다.",
+      "description": "Mermaid와 JSON 설정을 편집 가능한 Excalidraw 장면과 SVG·PNG로 변환합니다. 순서도, 계층도, 시퀀스, 토폴로지, 자료구조, 타임라인, 메모리 배치, 자유형 다이어그램을 지원합니다.",
       "category": "productivity"
     }
   ],

@@ -11,7 +11,7 @@ const index = 'references/design-rules.md';
 const modes = {
   flow: [1, 2, 3, 8], hierarchy: [1, 2, 3], sequence: [3, 4],
   topology: [1, 3, 4, 8], structure: [5, 6], timeline: [6, 7, 8],
-  judgment: [1, 2, 3, 8], free: [1, 3, 8], memory: [5, 6, 7],
+  free: [1, 3, 8], memory: [5, 6, 7],
 };
 
 test('rule index selects one mode document and all required feature documents', () => {

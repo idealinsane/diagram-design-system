@@ -1,6 +1,6 @@
 ---
 name: "draw"
-description: "Use idealinsane/diagram-design-system for explicit requests, Mermaid-to-editable-Excalidraw conversion, or diagram creation and revision once selected. Supports flow, judgment evidence diagrams, hierarchy, sequence, layered network topology, data structures, timelines, byte memory layouts, and free-form diagrams."
+description: "Use idealinsane/diagram-design-system for explicit requests, Mermaid-to-editable-Excalidraw conversion, or diagram creation and revision once selected. Supports flow, hierarchy, sequence, layered network topology, data structures, timelines, byte memory layouts, and free-form diagrams."
 ---
 
 # Diagram Design System

@@ -67,7 +67,6 @@ codex plugin marketplace upgrade idealinsane-diagrams
 | 유형 | 용도 |
 | --- | --- |
 | [순서도 (Flow)](references/modes/flow.md) | 작업 절차와 조건에 따른 분기 |
-| [판단 근거도 (Judgment)](references/modes/judgment.md) | 관측 근거에서 대표 답과 기각·보류 대안으로 이어지는 판단 |
 | [계층도 (Hierarchy)](references/modes/hierarchy.md) | 큰 단계와 하위 단계의 세부 흐름 |
 | [시퀀스 (Sequence)](references/modes/sequence.md) | 주체 간 요청·응답의 시간순 관계 |
 | [토폴로지 (Topology)](references/modes/topology.md) | 시스템 구성, 연결 관계와 사건 |

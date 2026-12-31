@@ -5,7 +5,6 @@
 | 독자가 확인할 것 | 모드와 상세 규칙 | 적용할 L2 기능 |
 | --- | --- | --- |
 | 절차의 주 경로와 대안 | [flow](modes/flow.md) | [F1](features/nodes.md) · [F2](features/branches.md) · [F3](features/labels.md) · [F8](features/emphasis.md) |
-| 관측 근거에서 대표 답과 기각·보류 대안으로 이어지는 판단 | [judgment](modes/judgment.md) | [F1](features/nodes.md) · [F2](features/branches.md) · [F3](features/labels.md) · [F8](features/emphasis.md) |
 | 단계와 하위 그룹 안의 경로 | [hierarchy](modes/hierarchy.md) | [F1](features/nodes.md) · [F2](features/branches.md) · [F3](features/labels.md) |
 | 누가 누구에게 어떤 순서로 메시지를 보내는가 | [sequence](modes/sequence.md) | [F3](features/labels.md) · [F4](features/participants.md) |
 | 주체·자산·경계와 실제 연결, 그 위의 사건 | [topology](modes/topology.md) | [F1](features/nodes.md) · [F3](features/labels.md) · [F4](features/participants.md) · [F8](features/emphasis.md) |
