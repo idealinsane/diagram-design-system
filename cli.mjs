@@ -7,25 +7,28 @@ import { build } from 'esbuild';
 import { buildFontBundle } from './src/font-bundle.mjs';
 import { validateConfig } from './src/config-validation.mjs';
 import { rasterize } from './src/raster.mjs';
+import { judgmentStatusLabels } from './src/judgment-labels.mjs';
 
 const entries={
- free:['free.js','renderFree'],topology:['topology.js','renderTopology'],
+ free:['free.js','renderFree'],judgment:['judgment.js','renderJudgment'],topology:['topology.js','renderTopology'],
  flow:['flow.js','renderFlow'],sequence:['sequence-renderer.js','renderSequence'],hierarchy:['hierarchy.js','renderHierarchy'],
  structure:['structure.js','renderStructure'],timeline:['timeline.js','renderTimeline'],memory:['memory.js','renderMemory']
 };
 async function main() {
-  const [mode, input, configuration, output, ...args] = process.argv.slice(2);
+  const argv = process.argv.slice(2), mode = argv[0], judgment = mode === 'judgment';
+  const [input, configuration, output, ...args] = judgment ? [argv[1], null, argv[2], ...argv.slice(3)] : argv.slice(1);
   const usage = () => {
     throw Error(
       'Usage: node cli.mjs <' +
         Object.keys(entries).join('|') +
-        '> <input.mmd> <config.json> <output.excalidraw> [--svg <output.svg>] [--png <output.png>] [--layers <new-directory>]'
+        '> <input> [config.json] <output.excalidraw> [--svg <output.svg>] [--png <output.png>] [--layers <new-directory>]\n' +
+        'judgment uses: node cli.mjs judgment <model.json> <output.excalidraw> [--svg <output.svg>] [--png <output.png>]'
     );
   };
   if (
     !Object.hasOwn(entries, mode ?? '') ||
     !input ||
-    !configuration ||
+    (!judgment && !configuration) ||
     !output?.endsWith('.excalidraw') ||
     args.length % 2
   )
@@ -48,7 +51,7 @@ async function main() {
   )
     usage();
   const targets = [output, svgPath, pngPath, layerDir].filter(Boolean);
-  const filenames = [input, configuration, ...targets].map((x) => resolve(x));
+  const filenames = [input, configuration, ...targets].filter(Boolean).map((x) => resolve(x));
   if (new Set(filenames).size !== filenames.length) throw Error('Input and output paths must be different.');
   for (const path of targets) {
     if (existsSync(path)) throw Error('Refusing to overwrite ' + path);
@@ -57,9 +60,9 @@ async function main() {
   }
   const [source, config] = await Promise.all([
     readFile(input, 'utf8'),
-    readFile(configuration, 'utf8').then(JSON.parse),
+    configuration ? readFile(configuration, 'utf8').then(JSON.parse) : Promise.resolve(null),
   ]);
-  validateConfig(mode,config);
+  if(mode!=='judgment')validateConfig(mode,config);
   if (
     mode === 'flow' &&
     (!Array.isArray(config.main) || !config.main.every((k) => typeof k === 'string' && /^\w+$/.test(k)))
@@ -70,7 +73,8 @@ async function main() {
     (!Array.isArray(config.phases) || !Array.isArray(config.main_path) || !config.hierarchy)
   )
     throw Error('Config requires phases, main_path, and hierarchy.');
-  const fonts = await buildFontBundle(source, config, mode);
+  const labelText = mode === 'judgment' ? Object.values(judgmentStatusLabels).join(' · ') : '';
+  const fonts = await buildFontBundle(source + labelText, config, mode);
   const [entry, fn] = entries[mode],
     srcDir = fileURLToPath(new URL('./src/', import.meta.url));
   const bundle = await build({
