@@ -163,12 +163,37 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth}={}) {
 }
 
 const vectors={left:[-1,0],right:[1,0],top:[0,-1],bottom:[0,1]};
+// Native Excalidraw can shift a bound vertex transversely by half a pixel.
+// Preserve binding but snap it back onto the planned orthogonal ray.
+export function snapNativeEndpoints(arrows,routes){
+ for(const [i,a] of arrows.entries()){
+  const ps=a.points.map(([x,y])=>[a.x+x,a.y+y]),r=routes[i];
+  for(const [j,expected,side] of [[0,r.pts[0],r.startSide],[ps.length-1,r.pts.at(-1),r.endSide]]){
+   const [vx,vy]=vectors[side],dx=ps[j][0]-expected[0],dy=ps[j][1]-expected[1];
+   const gap=dx*vx+dy*vy,transverse=dx*vy-dy*vx;
+   require(Math.abs(gap)<=.51&&Math.abs(transverse)<=.51,'Unexpected native endpoint movement: '+r.id);
+   ps[j]=[expected[0]+Math.max(0,gap)*vx,expected[1]+Math.max(0,gap)*vy];
+  }
+  [a.x,a.y]=ps[0];a.points=ps.map(([x,y])=>[x-a.x,y-a.y]);
+  a.width=Math.max(...ps.map(p=>p[0]))-Math.min(...ps.map(p=>p[0]));
+  a.height=Math.max(...ps.map(p=>p[1]))-Math.min(...ps.map(p=>p[1]));
+ }
+}
 const add=(p,v,k)=>[p[0]+k*v[0],p[1]+k*v[1]];
 const segments=p=>p.slice(1).map((b,i)=>[p[i],b]);
 export function routeHits(path,r,pad=0){
  return segments(path).some(([[a,b],[x,y]])=>intersects({x:Math.min(a,x)-.001-pad,y:Math.min(b,y)-.001-pad,width:Math.abs(a-x)+.002+2*pad,height:Math.abs(b-y)+.002+2*pad},r));
 }
 function endpoint(n,side,delta){return shapePort(n,side,delta);}
+// The incoming ray points opposite the destination face's outward normal.
+// Its axial component must not oppose the actual source-to-target progress.
+function tipPriority(g,e,side){
+ if(e.directed===false)return 0;
+ const a=g.nodes.get(e.from),b=g.nodes.get(e.to),dx=b.col-a.col,dy=b.row-a.row;
+ const [vx,vy]=vectors[side],tb=g.direction==='TB';
+ if((tb?dy*vy:dx*vx)>0)return 2;
+ return dx*vx+dy*vy>0?1:0;
+}
 // Base geometric candidates; the semantic direction remains unchanged.
 function sideOptions(a,b,direction){
  const dx=b.col-a.col,dy=b.row-a.row;
@@ -182,7 +207,7 @@ function sideOptions(a,b,direction){
 // Reserve the forward reading axis for collinear progress. When a connection
 // returns toward an earlier rank, try the orthogonal corridor first, not
 // the reverse-facing main ports. A genuine return edge is never deleted.
-function rankedSideOptions(g,e,forwardOut,forwardIn){
+function rankedSideOptions(g,e,forwardOut,forwardIn,decisionAux){
  const a=g.nodes.get(e.from),b=g.nodes.get(e.to),tb=g.direction==='TB';
  const axial=tb?b.row-a.row:b.col-a.col,transverse=tb?b.col-a.col:b.row-a.row;
  const base=sideOptions(a,b,g.direction);
@@ -193,8 +218,8 @@ function rankedSideOptions(g,e,forwardOut,forwardIn){
  if(e.directed!==false&&axial<0){
   if(transverse)preferred.push(toward);
   preferred.push([aux[0],aux[0]],[aux[1],aux[1]]);
- }else if(e.directed!==false&&axial>0&&transverse&&(forwardOut.has(e.from)||forwardIn.has(e.to))){
-  preferred.push([forwardOut.has(e.from)?toward[0]:primary[0],forwardIn.has(e.to)?toward[1]:primary[1]]);
+ }else if(e.directed!==false&&axial>0&&transverse&&(forwardOut.has(e.from)||forwardIn.has(e.to)||decisionAux.has(e.id))){
+  preferred.push([forwardOut.has(e.from)||decisionAux.has(e.id)?toward[0]:primary[0],forwardIn.has(e.to)?toward[1]:primary[1]]);
  }
  const unique=new Map();
  for(const pair of [...preferred,...base]){const k=pair.join(':');if(!unique.has(k))unique.set(k,pair);}
@@ -264,11 +289,49 @@ export function routesFree(g,obstacles=[],validateCandidate){
    forwardOut.add(e.from);forwardIn.add(e.to);
   }
  }
+ // Prefer distinct diamond vertices rather than splitting a single apex.
+ // With no collinear successor, opposite-side outcomes use their respective
+ // auxiliary vertices. For outcomes on one side, reserve the forward apex
+ // for the closest-to-axis outcome and the auxiliary apex for the farthest.
+ // The existing collision search can still distribute ports on a shared face.
+ const decisionAux=new Set();
+ for(const n of g.nodes.values()){
+  if(!isDiamond(n)||forwardOut.has(n.id))continue;
+  const out=g.edges.filter(e=>e.from===n.id&&e.directed!==false).map(e=>{
+   const b=g.nodes.get(e.to);
+   return {e,a:tb?b.row-n.row:b.col-n.col,b:tb?b.col-n.col:b.row-n.row};
+  }).filter(e=>e.a>0&&e.b!==0);
+  const sides=[out.filter(e=>e.b<0),out.filter(e=>e.b>0)];
+  if(sides.every(side=>side.length)){
+   for(const side of sides)for(const e of side)decisionAux.add(e.e.id);
+  }else if(out.length>1){
+   out.sort((a,b)=>Math.abs(a.b)-Math.abs(b.b)||a.e.id.localeCompare(b.e.id,'en'));
+   decisionAux.add(out.at(-1).e.id);
+  }
+ }
  const options=g.edges.map(e=>{
-  const defaults=rankedSideOptions(g,e,forwardOut,forwardIn);
+  const defaults=rankedSideOptions(g,e,forwardOut,forwardIn,decisionAux);
   const preferred=g.preferredSides?.get(e.id);
-  return preferred?[preferred,...defaults.filter(x=>x[0]!==preferred[0]||x[1]!==preferred[1])]:defaults;
+  const pairs=preferred?[preferred,...defaults.filter(x=>x[0]!==preferred[0]||x[1]!==preferred[1])]:defaults;
+  // An explicitly preferred exit does not license a backwards-facing tip.
+  // Perpendicular arrival is valid; use a transverse wrong-way arrival only
+  // as a collision fallback. Keep original priorities within each tier.
+  return pairs.filter(pair=>tipPriority(g,e,pair[1])!==2)
+    .sort((a,b)=>tipPriority(g,e,a[1])-tipPriority(g,e,b[1]));
  });
+ require(options.every(choices=>choices.length),'No direction-consistent arrowhead port');
+ // A diagonal return from a diamond may share the incoming auxiliary apex.
+ // Try the unused reverse-axis exit while preserving its correctly oriented
+ // auxiliary arrowhead. Keep reciprocal straight pairs on their shared face.
+ for(const [i,e] of g.edges.entries()){
+  const a=g.nodes.get(e.from),b=g.nodes.get(e.to),[s,t]=options[i][0];
+  const axial=tb?b.row-a.row:b.col-a.col,transverse=tb?b.col-a.col:b.row-a.row;
+  const back=tb?'top':'left',aux=tb?['left','right']:['top','bottom'];
+  if(!isDiamond(a)||e.directed===false||axial>=0||!transverse||!aux.includes(s)||!aux.includes(t)||g.preferredSides?.has(e.id))continue;
+  const incoming=g.edges.some((q,j)=>q.to===e.from&&q.from!==e.to&&options[j][0][1]===s);
+  const occupied=g.edges.some((q,j)=>j!==i&&(q.from===e.from&&options[j][0][0]===back||q.to===e.from&&options[j][0][1]===back));
+  if(incoming&&!occupied)options[i]=[[back,t],...options[i].filter(pair=>pair[0]!==back||pair[1]!==t)];
+ }
  const initial=options.map(()=>0);
  const MAX_ATTEMPTS=96,MAX_CHANGES=2;
  const queue=[initial],seen=new Set([initial.join(',')]);
@@ -331,6 +394,7 @@ export function validateFreeRoutes(routes,g,obstacles=[]){
    require((b[0]-a[0])*v[0]+(b[1]-a[1])*v[1]>0,'Route must face outward: '+r.id);
    require(!(isDiamond(n)?diamondInteriorHit(p,n,.51):routeHits(p,{...n,x:n.x+1,y:n.y+1,width:n.width-2,height:n.height-2})),'Route reenters endpoint: '+r.id);
   }
+  require(tipPriority(g,r,r.endSide)!==2,'Arrowhead opposes connection progress: '+r.id);
   require(!boxes.some(n=>!own.includes(n.id)&&routeHits(p,n,2))&&!obstacles.some(n=>routeHits(p,n,2)),'Route obscures element: '+r.id);
   for(const q of routes.slice(i+1)){const m=relation(p,tidy(q.pts));require(!m.overlap&&!m.touch,'Ambiguous edge overlap: '+r.id+' / '+q.id);}
  }

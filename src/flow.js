@@ -1,4 +1,4 @@
-import {routesFree,validateFreeRoutes} from './free-plan.mjs';
+import {routesFree,validateFreeRoutes,snapNativeEndpoints} from './free-plan.mjs';
 import {checkSpacing} from './compact-spacing.mjs';
 import {isDiamond,isNodeShape,diamondLabelFits,diamondInteriorHit} from './decision-shape.mjs';
 import {checkCenteredPorts,portOn} from "./port-centers.mjs";
@@ -61,22 +61,7 @@ function preferredFlow(graph,config){
   }
   const scene=convert(skeleton,{regenerateIds:false});
   const arrows=scene.filter(e=>e.type==='arrow');
-  // Native binding conversion can move an endpoint by half a pixel,
-  // including transversely at a diamond vertex. Snap to the planned
-  // orthogonal ray, keeping only the permitted outward binding gap.
-  const vectors={left:[-1,0],right:[1,0],top:[0,-1],bottom:[0,1]};
-  for(const [i,a] of arrows.entries()){
-   const ps=points(a),r=routes[i];
-   for(const [j,expected,side] of [[0,r.pts[0],r.startSide],[ps.length-1,r.pts.at(-1),r.endSide]]){
-    const [vx,vy]=vectors[side],dx=ps[j][0]-expected[0],dy=ps[j][1]-expected[1];
-    const gap=dx*vx+dy*vy,transverse=dx*vy-dy*vx;
-    if(Math.abs(gap)>.51||Math.abs(transverse)>.51)fail('Unexpected native endpoint movement: '+r.id);
-    ps[j]=[expected[0]+Math.max(0,gap)*vx,expected[1]+Math.max(0,gap)*vy];
-   }
-   [a.x,a.y]=ps[0];a.points=ps.map(([x,y])=>[x-a.x,y-a.y]);
-   a.width=Math.max(...ps.map(p=>p[0]))-Math.min(...ps.map(p=>p[0]));
-   a.height=Math.max(...ps.map(p=>p[1]))-Math.min(...ps.map(p=>p[1]));
-  }
+  snapNativeEndpoints(arrows,routes);
   const layout=placeBound(scene,{peers:graph.peers,preferHorizontal:true,preferStraight:true,preserveEnd:true,obstacles:title});
   const final=routes.map((r,i)=>({...r,pts:points(arrows[i])}));
   const crossings=validateFreeRoutes(final,plan,title);

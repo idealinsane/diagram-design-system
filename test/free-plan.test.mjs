@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseFree,routesFree,validateFreeRoutes} from '../src/free-plan.mjs';
+import {portOn} from '../src/port-centers.mjs';
 const input='flowchart LR\nA["A"]\nB["B"]\nC["C"]\nD["D"]\nA -->|reads| B\nD --- C';
 const config={positions:{A:[0,0],B:[2,0],C:[0,2],D:[2,2]},groups:[{id:'top',title:'A case',nodes:['A','B']},{id:'bottom',title:'B case',nodes:['C','D']}]};
 test('independent cases preserve all relationships; shared columns create no new relation',()=>{
@@ -168,4 +169,55 @@ test('same-rank reverse corridor prefers side ports; blocked alternatives may us
   {id:'bottom',x:a.x,y:a.y+a.height+5,width:a.width,height:20}
  ];
  const [f]=routesFree(g,blocks);assert.deepEqual([f.startSide,f.endSide],['left','right']);assert.equal(validateFreeRoutes([f],g,blocks),0);
+});
+
+test('decision outcomes prefer distinct apexes even when neither is collinear',()=>{
+ for(const direction of ['LR','TB'])for(const [targets,expected] of [
+  [[[1,0],[1,2]],['top','bottom']],
+  [[[1,2],[1,3]],['right','bottom']],
+  [[[1,0],[1,1],[1,2]],['top','right','bottom']]
+ ]){
+  const grid=p=>direction==='LR'?p:[p[1],p[0]], transpose={top:'left',bottom:'right',right:'bottom'};
+  const names=['A','B','C'].slice(0,targets.length);
+  const src='flowchart '+direction+'\nD{"Ready?"}\n'+names.map(n=>n+'["'+n+'"]').join('\n')+'\n'+names.map(n=>'D -->|'+n+'| '+n).join('\n');
+  const g=parseFree(src,{positions:{D:grid([0,1]),...Object.fromEntries(names.map((n,i)=>[n,grid(targets[i])]))}});
+  const r=routesFree(g);
+  assert.deepEqual(r.map(e=>e.startSide),expected.map(s=>direction==='LR'?s:transpose[s]));
+  assert.ok(r.every(e=>portOn(e.pts[0],g.nodes.get('D'),.01,e.pts[1]).offset===0));
+  assert.deepEqual(r.map(e=>[e.from,e.to,e.label]),names.map(n=>['D',n,n]));
+  assert.equal(validateFreeRoutes(r,g),0);assert.deepEqual(routesFree(g),r);
+ }
+});
+test('blocked diamond auxiliary apex permits shared-face fallback',()=>{
+ const g=parseFree('flowchart LR\nD{"Ready?"}\nA["First"]\nB["Second"]\nD -->|first| A\nD -->|second| B',{positions:{D:[0,1],A:[1,0],B:[1,2]}});
+ const d=g.nodes.get('D'),block={id:'block',x:d.x+d.width/2-20,y:d.y+d.height+3,width:40,height:26};
+ const r=routesFree(g,[block]);
+ assert.equal(r[0].startSide,'top');assert.equal(r[1].startSide,'right');
+ assert.ok(r[1].sideChoice>0);assert.equal(validateFreeRoutes(r,g,[block]),0);
+});
+
+test('terminal arrowhead must not oppose actual axial progress even under a conflicting port preference',()=>{
+ for(const direction of ['LR','TB'])for(const reverse of [false,true]){
+  const grid=p=>direction==='LR'?p:[p[1],p[0]];
+  const g=parseFree('flowchart '+direction+'\nA["A"]\nB["B"]\nA --> B',{positions:{A:grid([reverse?2:0,0]),B:grid([reverse?0:2,0])}});
+  const wrong=direction==='LR'?(reverse?'left':'right'):(reverse?'top':'bottom');
+  g.preferredSides=new Map([['free-edge-0',[wrong,wrong]]]);
+  const [r]=routesFree(g);
+  assert.notEqual(r.endSide,wrong);
+  const [p,q]=r.pts.slice(-2),axis=direction==='LR'?0:1;
+  assert.ok((q[axis]-p[axis])*(reverse?-1:1)>=0);
+  assert.equal(r.from,'A');assert.equal(r.to,'B');assert.equal(validateFreeRoutes([r],g),0);
+ }
+});
+
+test('diagonal feedback uses an unused diamond vertex rather than sharing its distinct incoming vertex',()=>{
+ for(const direction of ['LR','TB']){
+  const grid=p=>direction==='LR'?p:[p[1],p[0]];
+  const g=parseFree('flowchart '+direction+'\nA["Develop"]\nB["Review"]\nD{"Revise?"}\nE["Release"]\nA --> B\nB --> D\nD -->|yes| A\nD -->|no| E',{positions:{A:grid([0,0]),B:grid([1,0]),D:grid([1,1]),E:grid([2,1])}});
+  const r=routesFree(g),d=g.nodes.get('D');
+  assert.deepEqual([r[2].startSide,r[2].endSide],direction==='LR'?['left','bottom']:['top','right']);
+  assert.equal(portOn(r[2].pts[0],d,.01,r[2].pts[1]).offset,0);
+  assert.equal(portOn(r[1].pts.at(-1),d,.01,r[1].pts.at(-2)).offset,0);
+  assert.equal(r[2].to,'A');assert.equal(validateFreeRoutes(r,g),0);
+ }
 });

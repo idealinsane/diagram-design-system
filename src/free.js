@@ -1,7 +1,7 @@
 import {diamondLabelFits} from './decision-shape.mjs';
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as convert,exportToSvg} from '@excalidraw/excalidraw';
-import {parseFree,routesFree,validateFreeRoutes,routeHits} from './free-plan.mjs';
+import {parseFree,routesFree,validateFreeRoutes,routeHits,snapNativeEndpoints} from './free-plan.mjs';
 import {placeBound,addLabelBackings} from './native-labels.mjs';
 const ink='#1e1e1e', colors={red:'#c92a2a',blue:'#1864ab'};
 const require=(v,m)=>{if(!v)throw Error(m);};
@@ -59,6 +59,7 @@ export async function renderFree(source,config){
   require(scene.length===by.size,'Duplicate scene element ID');
   const boxes=[...nodes.keys()].map(id=>by.get(id)),arrows=routes.map(r=>by.get(r.id));
   require(boxes.every(b=>b&&b.width===nodes.get(b.id).width&&b.height===nodes.get(b.id).height&&b.type===nodes.get(b.id).type),'Node changed size');
+  snapNativeEndpoints(arrows,routes);
   const native=scene.filter(e=>e.type==='text'&&by.get(e.containerId)?.type==='arrow');
   require(native.length===edges.filter(e=>e.label).length,'Lost arrow label');
   for(const n of nodes.values()){

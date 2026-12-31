@@ -22,7 +22,7 @@ test('explicit decisions require at least two unique labelled directed outcomes;
  const g=parseFree(source,config);
  assert.equal(g.nodes.get('D').type,'diamond');assert.equal(g.nodes.get('A').type,'rectangle');
  assert.equal(validateFreeRoutes(routesFree(g),g),0);
- assert.deepEqual(routesFree(g).filter(r=>r.from==='D').map(r=>r.startSide),['bottom','bottom']);
+ assert.deepEqual(routesFree(g).filter(r=>r.from==='D').map(r=>r.startSide),['left','right']);
  assert.throws(()=>parseFree(source.replace('|no|','|yes|'),config),/Decision requires/);
  assert.throws(()=>parseFree(source.replace('|no|',''),config),/Decision requires/);
  assert.throws(()=>parseFree(source.replace('D -->|no| C','D ---|no| C'),config),/Decision requires/);

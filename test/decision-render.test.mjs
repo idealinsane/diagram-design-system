@@ -31,7 +31,7 @@ for(const mode of ['free','flow','hierarchy']){
    const points=a.points.map(([x,y])=>[a.x+x,a.y+y]),start=from==='B';
    assert.doesNotThrow(()=>portOn(start?points[0]:points.at(-1),d,.51,start?points[1]:points.at(-2)));
    assert.equal(diamondInteriorHit(points,d,.51),false);
-   if(start){const label=elements.find(e=>e.type==='text'&&e.containerId===a.id);seen.push(label.text);assert.ok(a.boundElements.some(e=>e.id===label.id));}
+   if(start){const label=elements.find(e=>e.type==='text'&&e.containerId===a.id);seen.push(label.text);assert.ok(a.boundElements.some(e=>e.id===label.id)); const port=portOn(points[0],d,.51,points[1]);assert.equal(port.offset,0);if(mode==='free')assert.equal(port.side,to==='C'?'left':'right');}
   }
   assert.deepEqual(seen.sort(),['아니오','예'].sort());
   assert.match(readFileSync(p('valid.svg'),'utf8'),/정보/);
