@@ -9,7 +9,7 @@ const read = (name) => readFileSync(join(root, name), 'utf8');
 const index = 'references/design-rules.md';
 // Preserve the documented rule composition for every supported mode.
 const modes = {
-  flow: [1, 2, 3, 8], hierarchy: [1, 2, 3], sequence: [4],
+  flow: [1, 2, 3, 8], hierarchy: [1, 2, 3], sequence: [3, 4],
   topology: [1, 3, 4, 8], structure: [5, 6], timeline: [6, 7, 8],
   free: [1, 3, 8], memory: [5, 6, 7],
 };

@@ -1,3 +1,4 @@
+import {LABEL_HEAD,LABEL_PAD,LABEL_SHAFT} from './label-clearance.mjs';
 import {isDiamond,isNodeShape} from './decision-shape.mjs';
 import {relation} from './route-candidates.mjs';
 const rect=(x,y,w,h,m=0)=>[x-m,y-m,x+w+m,y+h+m];
@@ -42,9 +43,9 @@ function alignPeerLabels(peers, runs, arrows, boxes, placed,preserveEnd){
   // Center the widest label in the common span, not each label on its
   // own line. Reserve extra room at arrowheads and exclude occupied spans.
   const start=Math.max(a.left,b.left), end=Math.min(a.right,b.right);
-  let lo=start+6,hi=Infinity;
+  let lo=start+LABEL_PAD+LABEL_SHAFT,hi=Infinity;
   for(const r of pair){
-   hi=Math.min(hi,r.right-r.t.width-(r.j===r.path.length-2?20:6));
+   hi=Math.min(hi,r.right-r.t.width-(LABEL_PAD+LABEL_SHAFT+(r.j===r.path.length-2&&r.arrow.e.endArrowhead?LABEL_HEAD:0)));
    const h=r.t.height/2+2;
    const avoid=([x,y,u,v])=>{
     if(y<r.y+h&&v>r.y-h)blocked.push([x-r.t.width-2,u+2]);
@@ -70,8 +71,62 @@ function alignPeerLabels(peers, runs, arrows, boxes, placed,preserveEnd){
  }
  return aligned;
 }
+// Parallel vertical arrows with a shared departure or arrival rank can
+// read as a single row of captions. Keep the shorter path's existing
+// anchor when possible; never move a port, cover a frame or change a route.
+function alignVerticalLabels(labels,arrows,boxes,placed,acceptLabel){
+ const candidates=labels.flatMap(t=>{
+  const arrow=arrows.get(t.containerId), p=arrow.p, a=p[0], z=p.at(-1);
+  if(a[0]!==z[0]||a[1]===z[1]||p.some(v=>v[0]!==a[0]))return [];
+  return [{t,arrow,a,z,dir:Math.sign(z[1]-a[1]),entry:placed.find(e=>e.id===t.containerId)}];
+ });
+ const aligned=[],done=new Set();
+ for(const end of ['a','z']){
+  const groups=new Map();
+  for(const r of candidates){
+   if(done.has(r.t.containerId))continue;
+   const key=r.dir+':'+Math.round(r[end][1]);
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(r);
+  }
+  for(const rs of groups.values()){
+   if(rs.length<2||new Set(rs.map(r=>r.a[0])).size!==rs.length)continue;
+   const range=rs.map(r=>{
+    const h=r.t.height/2,base=LABEL_PAD+LABEL_SHAFT;
+    const start=base+(r.arrow.e.startArrowhead?LABEL_HEAD:0),end=base+(r.arrow.e.endArrowhead?LABEL_HEAD:0);
+    return r.dir>0?[r.a[1]+h+start,r.z[1]-h-end]:[r.z[1]+h+end,r.a[1]-h-start];
+   });
+   const lo=Math.max(...range.map(a=>a[0])),hi=Math.min(...range.map(a=>a[1]));
+   if(lo>hi)continue;
+   const ordered=[...rs].sort((u,v)=>Math.abs(u.z[1]-u.a[1])-Math.abs(v.z[1]-v.a[1])||u.t.containerId.localeCompare(v.t.containerId,'en'));
+   const clamp=y=>Math.max(lo,Math.min(hi,y));
+   const memberEntries=new Set(rs.map(r=>r.entry));
+   const trials=[...ordered.map(r=>clamp(r.t.y+r.t.height/2)),(lo+hi)/2,lo,hi];
+   // Candidate positions must clear every box, existing label, foreign
+   // arrow and group boundary, including the other labels in this row.
+   let chosen=null;
+   for(const y of trials){
+    const bs=rs.map(r=>rect(r.a[0]-r.t.width/2,y-r.t.height/2,r.t.width,r.t.height,2));
+    if(bs.some((b,i)=>!acceptLabel(b,rs[i].t.containerId)||boxes.some(n=>hit(b,n.b))||
+     placed.some(l=>!memberEntries.has(l)&&hit(b,l.b))||bs.slice(i+1).some(q=>hit(b,q))||
+     [...arrows.values()].some(a=>a!==rs[i].arrow&&segs(a.p).some(s=>hit(b,segBox(s,3))))))continue;
+    chosen={y,bs};break;
+   }
+   if(!chosen)continue;
+   for(const [i,r] of rs.entries()){
+    const {t,arrow,a,z,entry}=r;
+    arrow.p=[a,[a[0],chosen.y],z];
+    arrow.e.points=arrow.p.map(([x,y])=>[x-arrow.e.x,y-arrow.e.y]);
+    t.x=a[0]-t.width/2;t.y=chosen.y-t.height/2;
+    entry.b=chosen.bs[i];done.add(t.containerId);
+   }
+   aligned.push(rs.map(r=>r.t.containerId));
+  }
+ }
+ return aligned;
+}
 export class LabelPlacementError extends Error {}
-export function placeBound(elements,{preferHorizontal=false,preferStraight=false,preserveEnd=false,obstacles=[],peers=[]}={}){
+export function placeBound(elements,{preferHorizontal=false,preferStraight=false,preserveEnd=false,obstacles=[],peers=[],acceptLabel=()=>true,labelCenterX=()=>undefined}={}){
  const arrows=new Map(elements.filter(x=>x.type==='arrow').map(e=>[e.id,{e,p:abs(e)}]));
  const boxes=elements.filter(e=>isNodeShape(e)&&e.id!=='exception-lane').map(e=>({id:e.id,b:rect(e.x,e.y,e.width,e.height,3)}));
  const labels=elements.filter(x=>x.type==='text'&&arrows.has(x.containerId)).sort((a,b)=>b.width-a.width||a.containerId.localeCompare(b.containerId,'en'));
@@ -126,22 +181,38 @@ export function placeBound(elements,{preferHorizontal=false,preferStraight=false
     placed.some(b=>ss.some(s=>hit(segBox(s,3),b.b)))))continue;
    for(let j=0;j<ss.length;j++){
     const [u,v]=ss[j];if(Math.hypot(v[0]-u[0],v[1]-u[1])<20)continue;
-    for(const q of [0.5,0.38,0.62,0.25,0.75]){
+    const anchor=labelCenterX(t.containerId),qs=[0.5,0.38,0.62,0.25,0.75];
+    if(Number.isFinite(anchor)&&u[1]===v[1]&&v[0]!==u[0]){
+     const q=(anchor-u[0])/(v[0]-u[0]);if(q>0&&q<1)qs.unshift(q);
+    }
+    for(const q of qs){
      const {at,p}=centered(cand.p,j,q,preserveEnd), b=rect(at[0]-t.width/2,at[1]-t.height/2,t.width,t.height,2);
-     if(boxes.some(x=>hit(b,x.b))||placed.some(x=>hit(b,x.b)))continue;
+     if(!acceptLabel(b,t.containerId)||boxes.some(x=>hit(b,x.b))||placed.some(x=>hit(b,x.b)))continue;
      if(other.some(x=>segs(x.p).some(s=>hit(b,segBox(s,3)))))continue;
-     const endpoint=cand.p.at(-1), predecessor=cand.p.at(-2), len=Math.hypot(predecessor[0]-endpoint[0],predecessor[1]-endpoint[1])||1;
-     if(hit(b,segBox([endpoint,along(endpoint,predecessor,Math.min(1,12/len))],5)))continue;
+     // The native arrowhead is measured from the final segment after
+     // the label's center point has been inserted. Never mask it.
+     const endpoint=p.at(-1), predecessor=p.at(-2), len=Math.hypot(predecessor[0]-endpoint[0],predecessor[1]-endpoint[1])||1;
+     const head=a.e.endArrowhead?Math.min(LABEL_HEAD,len/2):0;
+     if(head&&hit(rect(at[0]-t.width/2,at[1]-t.height/2,t.width,t.height,LABEL_PAD),
+       segBox([endpoint,along(endpoint,predecessor,head/len)],1)))continue;
+     const axis=u[1]===v[1]?0:1, extent=axis===0?t.width:t.height;
+     const before=Math.abs(at[axis]-u[axis])-extent/2,after=Math.abs(at[axis]-v[axis])-extent/2;
+     const preferredBefore=LABEL_PAD+LABEL_SHAFT+(j===0&&a.e.startArrowhead?LABEL_HEAD:0);
+     const preferredAfter=LABEL_PAD+LABEL_SHAFT+(j===ss.length-1&&a.e.endArrowhead?LABEL_HEAD:0);
+     const deficit=Math.max(0,preferredBefore-before)+Math.max(0,preferredAfter-after);
+     // Keep the established axis/port priorities; for equally safe routes
+     // prefer a readable shaft on both sides instead of covering the elbow.
+     if(ss.length===1&&deficit>0)continue;
      // A label wider than a horizontal run must not obscure its elbow.
      const horizontal=u[1]===v[1];
      if(preferHorizontal&&ss.length>1&&horizontal&&(b[0]<Math.min(u[0],v[0])+3||b[2]>Math.max(u[0],v[0])-3))continue;
-     hits.push({b,p,at,path:cand.p,j,rank:preferHorizontal&&!horizontal?1:0,cost:(cand.shift?100+Math.abs(cand.shift):0)+Math.abs(j-(ss.length-1)/2)*9+Math.abs(q-.5)*15,shift:cand.shift});
+     hits.push({b,p,at,path:cand.p,j,deficit,anchorError:Number.isFinite(anchor)?Math.abs(at[0]-anchor):0,rank:preferHorizontal&&!horizontal?1:0,cost:(cand.shift?100+Math.abs(cand.shift):0)+Math.abs(j-(ss.length-1)/2)*9+Math.abs(q-.5)*15,shift:cand.shift});
     }
    }
   }
   // In compact flow, do not introduce a detour merely to make a label
   // horizontal when the existing straight path already has safe clearance.
-  hits.sort((x,y)=>(preferStraight?Number(!!x.shift)-Number(!!y.shift):0)||x.rank-y.rank||x.cost-y.cost);
+  hits.sort((x,y)=>(preferStraight?Number(!!x.shift)-Number(!!y.shift):0)||x.rank-y.rank||x.anchorError-y.anchorError||x.deficit-y.deficit||x.cost-y.cost);
   if(!hits.length)throw new LabelPlacementError('읽을 공간이 없는 화살표 라벨: '+t.containerId+' '+t.text);
   const q=hits[0];a.p=q.p;
   t.x=q.at[0]-t.width/2;t.y=q.at[1]-t.height/2;
@@ -154,12 +225,21 @@ export function placeBound(elements,{preferHorizontal=false,preferStraight=false
   if(q.shift)rerouted.push({id:t.containerId,offset:q.shift});
  }
  const aligned=alignPeerLabels(peers,runs,arrows,boxes,placed,preserveEnd);
+ aligned.push(...alignVerticalLabels(labels,arrows,boxes,placed,acceptLabel));
  return {checked:labels.length,rerouted,movedPorts,centers:placed,aligned};
 }
 
 // Measure the bundled font used by layout and export; never stretch text.
 // The SVG must already be attached so getBBox() uses real browser metrics.
 export function addLabelBackings(svg, labels, fontSize, padY=0){
+ // Straight undirected lines have zero-height/width object bounding boxes;
+ // SVG's default maskUnits clips the entire line. Use its actual viewport.
+ const masks=new Set(labels.map(l=>'mask-'+l.containerId));
+ const vb=svg.viewBox.baseVal;
+ for(const mask of svg.querySelectorAll('mask'))if(masks.has(mask.id)){
+  mask.setAttribute('maskUnits','userSpaceOnUse');
+  for(const k of ['x','y','width','height'])mask.setAttribute(k,String(vb[k]));
+ }
  const names=new Set(labels.map(l=>l.text));
  let count=0;
  for(const text of svg.querySelectorAll('text')){

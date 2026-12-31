@@ -1,3 +1,4 @@
+import {horizontalLabelGap} from './label-clearance.mjs';
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as convert} from '@excalidraw/excalidraw';
 import {check} from './data-source.mjs';
@@ -33,7 +34,7 @@ function arrange(g,c,measure){
    const prev=cols[i-1], left=prev[0].x;
    x=left+Math.max(...prev.map(n=>n.extent))+Math.max(...col.map(n=>n.extent))+44;
    for(const l of links){let a=nodes.get(l.from),b=nodes.get(l.to);if(a.col>b.col)[a,b]=[b,a];if(b.col!==i)continue;
-    const space=(l.label?measure(l.label,17)+(l.dashed?112:80):78)+(a.y===b.y?0:46)+(barrier===i?64:0);
+    const space=(l.label?Math.max(measure(l.label,17)+(l.dashed?112:80),horizontalLabelGap(measure(l.label,17),17,l.directed)):78)+(a.y===b.y?0:46)+(barrier===i?64:0);
     x=Math.max(x,left+a.w/2+space+b.w/2);
    }
   }
@@ -74,7 +75,7 @@ function planLinks({nodes,links}){
   const {start:[x,y],end:[u,v]}=l,sign=Math.sign(u-x);
   const bend=nodes.get(l.from).row===0?x+sign*37:u-sign*37;
   const candidates=y===v?[[l.start,l.end]]:[bend,mid(x,u),x+sign*28,u-sign*28].map(t=>[l.start,[t,y],[t,v],l.end]);
-  return {...l,candidates,initial:candidates[0]};
+  return {...l,routeDirection:"LR",candidates,initial:candidates[0]};
  });
  return optimizeRoutes(plans,boxes);
 }

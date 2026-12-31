@@ -1,6 +1,7 @@
 import {isDiamond,shapePort,diamondInteriorHit,validateDecisionBranches,DECISION_WIDTH,DECISION_HEIGHT} from './decision-shape.mjs';
-import {tidy, optimizeRoutes, relation} from './route-candidates.mjs';
+import {tidy, optimizeRoutes, relation, arrivalPriority} from './route-candidates.mjs';
 import {checkCenteredPorts,portOn} from './port-centers.mjs';
+import {horizontalLabelGap,labelRunGap,LABEL_HEAD,LABEL_PAD,LABEL_SHAFT} from './label-clearance.mjs';
 
 const fail = message => { throw Error(message); };
 const require = (condition, message) => { if (!condition) fail(message); };
@@ -15,16 +16,37 @@ const grid = value => Array.isArray(value) && value.length===2 && value.every(v=
 
 // For compact diagrams, retain the author's logical ranks and center
 // alignment, but derive spacing from shape dimensions and actual text width.
-// The standard grid remains unchanged for existing inputs.
+// Standard spacing retains the existing grid as a minimum.
 const defaultLabelWidth=s=>Math.ceil([...s].reduce((w,c)=>w+(/[\u2e80-\uffff]/u.test(c)?14:c===' '?4:8),0));
 const BASE_GAP=32;
-function arrangeCompact(nodes,edges,rawGroups,direction,measureLabel){
+// A connection between horizontally disjoint outer visual units
+// has one shared label corridor, independent of its individual endpoint boxes.
+function horizontalCorridorPairs(nodes,groups,edges){
+ const unit=id=>{
+  const parent=groups.filter(g=>g.nodes.includes(id)).sort((a,b)=>b.nodes.length-a.nodes.length)[0];
+  const ids=parent?.nodes??[id],items=ids.map(id=>nodes.get(id));
+  return {id:parent?.id,items,min:Math.min(...items.map(n=>n.col)),max:Math.max(...items.map(n=>n.col))};
+ };
+ return edges.flatMap(edge=>{
+  const a=nodes.get(edge.from),b=nodes.get(edge.to);
+  if(!edge.label||a.col===b.col)return [];
+  const u=unit(a.id),v=unit(b.id);
+  if((!u.id&&!v.id)||(u.id&&u.id===v.id)||(a.row!==b.row&&(!u.id||!v.id)))return [];
+  const [left,right]=u.max<v.min?[u,v]:v.max<u.min?[v,u]:[];
+  return left?[{edge,left,right}]:[];
+ });
+}
+function corridorMargin(unit,directed){
+ return Math.max(12,LABEL_PAD+LABEL_SHAFT+(directed?LABEL_HEAD:0)-(unit.id?18:0));
+}
+
+function arrangeCompact(nodes,edges,rawGroups,direction,measureLabel,measureLabelHeight,standard=false){
  const ns=[...nodes.values()], groups=(Array.isArray(rawGroups)?rawGroups:[])
   .filter(g=>object(g)&&Array.isArray(g.nodes)&&g.nodes.length&&g.nodes.every(id=>nodes.has(id)))
   .map(g=>({members:new Set(g.nodes),minRow:Math.min(...g.nodes.map(id=>nodes.get(id).row)),maxRow:Math.max(...g.nodes.map(id=>nodes.get(id).row))}));
  const membership=n=>groups.filter(g=>g.members.has(n.id));
  const distinctMargins=(a,b)=>18*(membership(a).filter(g=>!g.members.has(b.id)).length+membership(b).filter(g=>!g.members.has(a.id)).length);
- const pitches=Array(16).fill(200);
+ const pitches=Array(16).fill(standard?X:200);
  // Grow only the grid intervals crossed by a constraint. Interpolation
  // keeps a half-column exactly centered even if other columns are wider.
  const span=(a,b)=>pitches.map((_,i)=>Math.max(0,Math.min(Math.max(a,b),i+1)-Math.max(Math.min(a,b),i)));
@@ -56,9 +78,16 @@ function arrangeCompact(nodes,edges,rawGroups,direction,measureLabel){
    continue;
   }
   if(a.row===b.row||direction==='LR')
-   ensure(a.col,b.col,a.width/2+b.width/2+Math.max(BASE_GAP,label?label+30:BASE_GAP)+distinctMargins(a,b));
+   ensure(a.col,b.col,a.width/2+b.width/2+Math.max(Math.max(BASE_GAP,label?label+30:BASE_GAP)+distinctMargins(a,b),label?horizontalLabelGap(label,14,e.directed):BASE_GAP));
   else if(label)
-   ensure(a.col,b.col,label+48);
+   ensure(a.col,b.col,Math.max(label+48,horizontalLabelGap(label,14,e.directed)));
+ }
+ // Reserve width between the OUTER frame bounds, including branches
+ // on other rows and all nested horizontal padding.
+ for(const {edge,left,right} of horizontalCorridorPairs(nodes,rawGroups??[],edges)){
+  const gap=Math.ceil(measureLabel(edge.label))+2*Math.max(corridorMargin(left,edge.directed),corridorMargin(right,edge.directed))+1;
+  for(const a of left.items)for(const b of right.items)
+   ensure(a.col,b.col,a.width/2+b.width/2+18*(membership(a).length+membership(b).length)+gap);
  }
  const ranks=[...new Set(ns.map(n=>n.row))].sort((a,b)=>a-b), centers=new Map();
  const rowNodes=r=>ns.filter(n=>n.row===r);
@@ -76,14 +105,22 @@ function arrangeCompact(nodes,edges,rawGroups,direction,measureLabel){
   // Reserve actual group title/bottom padding at the rank boundary.
   const groupGap=groupedMargin(before,false)+groupedMargin(after,true);
   gap+=groupGap+Math.max(0,after-before-1)*BASE_GAP;
-  centers.set(after,centers.get(before)+dimension(before)+dimension(after)+gap);
+  for(const e of crossing)if(e.label&&nodes.get(e.from).col===nodes.get(e.to).col)gap=Math.max(gap,labelRunGap(measureLabelHeight(e.label),e.directed));
+  centers.set(after,centers.get(before)+Math.max(standard?(after-before)*Y:0,dimension(before)+dimension(after)+gap));
  }
  for(const n of ns){
   n.x=48+W/2+xAt(n.col)-n.width/2;
   n.y=centers.get(n.row)-n.height/2;
  }
 }
-export function parseFree(source, config,{measureLabel=defaultLabelWidth}={}) {
+function checkNodeClearance(nodes){
+ const laid=[...nodes.values()];
+ for(const [i,a] of laid.entries())for(const b of laid.slice(i+1)){
+  const padded={x:a.x-6,y:a.y-6,width:a.width+12,height:a.height+12};
+  require(!intersects(padded,b),'Grid placements leave insufficient node clearance: '+a.id+' / '+b.id);
+ }
+}
+export function parseFree(source, config,{measureLabel=defaultLabelWidth,measureLabelHeight=()=>19,fitsStackLine=s=>defaultLabelWidth(s)<=W-12}={}) {
  require(only(config,['positions','groups','dashed','emphasis','title','spacing']), 'Unknown free setting');
  require(config.spacing===undefined||['standard','compact'].includes(config.spacing),'Invalid spacing mode');
  const lines=source.split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith('%%'));
@@ -109,22 +146,54 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth}={}) {
  require(edges.every(e=>nodes.has(e.from)&&nodes.has(e.to)&&e.from!==e.to),'Missing endpoint or unsupported self-link');
  validateDecisionBranches([...nodes.values()].filter(isDiamond).map(n=>n.id),edges);
  require(object(config.positions)&&Object.keys(config.positions).length===nodes.size&&Object.keys(config.positions).every(id=>nodes.has(id)&&grid(config.positions[id])),'Specify one [column,row] position for every declared node (0–16, whole or half steps)');
+ const groups=config.groups??[];
+ require(Array.isArray(groups)&&groups.length<=20,'Invalid groups');
+ const gs=groups.map(g=>{
+  require(only(g,['id','title','nodes','layout'])&&typeof g.id==='string'&&idPattern.test(g.id)&&clean(g.title)&&Array.isArray(g.nodes)&&g.nodes.length>=2&&new Set(g.nodes).size===g.nodes.length&&g.nodes.every(id=>nodes.has(id)),'Invalid group');
+  require(g.layout===undefined||g.layout==='stack','Unknown group layout: '+g.id);
+  return {...g,members:new Set(g.nodes)};
+ });
+ require(new Set(gs.map(g=>g.id)).size===gs.length,'Repeated group ID');
+ const subset=(a,b)=>[...a.members].every(id=>b.members.has(id));
+ for(const a of gs)for(const b of gs)if(a!==b){
+  require(!(subset(a,b)&&subset(b,a)),'Groups must not duplicate the same members');
+  require(![...a.members].some(id=>b.members.has(id))||subset(a,b)||subset(b,a),'Groups must be disjoint or nested');
+ }
+ const stackHeight=new Map();
+ const stacks=gs.filter(g=>g.layout==='stack');
+ for(const g of stacks){
+  require(g.nodes.every(id=>!isDiamond(nodes.get(id)))&&new Set(g.nodes.map(id=>config.positions[id][0])).size===1,'Stack must contain rectangles sharing one column: '+g.id);
+  require(gs.every(h=>h===g||!subset(h,g)),'Stack must be a leaf group: '+g.id);
+  const height=g.nodes.every(id=>fitsStackLine(nodes.get(id).label))?45:65;
+  for(const id of g.nodes)stackHeight.set(id,height);
+ }
  const used=new Set();
  for(const n of nodes.values()){
   const [c,r]=config.positions[n.id],k=c+','+r;
   require(!used.has(k),'Repeated grid cell: '+k);used.add(k);
-  const width=isDiamond(n)?DECISION_WIDTH:W,height=isDiamond(n)?DECISION_HEIGHT:H;
+  const width=isDiamond(n)?DECISION_WIDTH:W,height=isDiamond(n)?DECISION_HEIGHT:(stackHeight.get(n.id)??H);
   Object.assign(n,{x:48+c*X+(W-width)/2,y:80+r*Y+(H-height)/2,width,height,col:c,row:r});
  }
- if(config.spacing==='compact')arrangeCompact(nodes,edges,config.groups,direction,measureLabel);
+ // Preserve standard-grid input validity before label-driven expansion.
+ if(config.spacing!=='compact')checkNodeClearance(nodes);
+ if(config.spacing==='compact'||edges.some(e=>e.label))arrangeCompact(nodes,edges,config.groups,direction,measureLabel,measureLabelHeight,config.spacing!=='compact');
+ // An explicit leaf stack is an independent vertical layout. Only
+ // align its outer frame with ungrouped rectangular peers on its anchor
+ // rank; nested groups preserve their own enclosing layout.
+ for(const g of stacks){
+  const members=g.nodes.map(id=>nodes.get(id)).sort((a,b)=>a.row-b.row);
+  const ids=g.members;
+  if(!gs.some(h=>h!==g&&subset(g,h))){
+   const peers=[...nodes.values()].filter(n=>n.row===members[0].row&&!isDiamond(n)&&!gs.some(h=>h.members.has(n.id)));
+   if(peers.length)members[0].y=Math.max(...peers.map(n=>n.y))+42;
+  }
+  const gap=Math.max(BASE_GAP,...edges.filter(e=>ids.has(e.from)&&ids.has(e.to)&&e.label).map(e=>labelRunGap(measureLabelHeight(e.label),e.directed)));
+  for(let i=1;i<members.length;i++)members[i].y=members[i-1].y+members[i-1].height+gap;
+ }
  // Half-grid steps let a decision center itself between two adjacent
  // branch columns without inserting a completely empty column. Keep the
  // actual shapes apart (including larger decisions), not merely grid cells.
- const laid=[...nodes.values()];
- for(const [i,a] of laid.entries())for(const b of laid.slice(i+1)){
-  const padded={x:a.x-6,y:a.y-6,width:a.width+12,height:a.height+12};
-  require(!intersects(padded,b),'Grid placements leave insufficient node clearance: '+a.id+' / '+b.id);
- }
+ checkNodeClearance(nodes);
  const dashed=config.dashed??[];
  require(Array.isArray(dashed)&&new Set(dashed).size===dashed.length&&dashed.every(i=>Number.isInteger(i)&&edges[i]),'Invalid dashed edge index');
  edges.forEach((e,i)=>e.dashed=dashed.includes(i));
@@ -137,18 +206,6 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth}={}) {
  require((Object.keys(ns).length+Object.keys(es).length)/(nodes.size+edges.length)<=.2,'Accent limit is 20%');
  for(const n of nodes.values())n.emphasis=ns[n.id];
  edges.forEach((e,i)=>e.emphasis=es[i]);
- const groups=config.groups??[];
- require(Array.isArray(groups)&&groups.length<=20,'Invalid groups');
- const gs=groups.map(g=>{
-  require(only(g,['id','title','nodes'])&&typeof g.id==='string'&&idPattern.test(g.id)&&clean(g.title)&&Array.isArray(g.nodes)&&g.nodes.length>=2&&new Set(g.nodes).size===g.nodes.length&&g.nodes.every(id=>nodes.has(id)),'Invalid group');
-  return {...g,members:new Set(g.nodes)};
- });
- require(new Set(gs.map(g=>g.id)).size===gs.length,'Repeated group ID');
- const subset=(a,b)=>[...a.members].every(id=>b.members.has(id));
- for(const a of gs)for(const b of gs)if(a!==b){
-  require(!(subset(a,b)&&subset(b,a)),'Groups must not duplicate the same members');
-  require(![...a.members].some(id=>b.members.has(id))||subset(a,b)||subset(b,a),'Groups must be disjoint or nested');
- }
  gs.sort((a,b)=>a.members.size-b.members.size||a.id.localeCompare(b.id,'en'));
  for(const g of gs){
   const items=[...g.members].map(id=>nodes.get(id)).concat(gs.filter(k=>k!==g&&subset(k,g)&&k.width!==undefined));
@@ -159,18 +216,47 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth}={}) {
  }
  for(const a of gs)for(const b of gs)if(a!==b&&!subset(a,b)&&!subset(b,a))require(!intersects(a,b),'Group frames overlap: '+a.id+' / '+b.id);
  if(config.title!==undefined)require(clean(config.title),'Invalid title');
- return {direction,nodes,edges,groups:gs.reverse(),title:config.title};
+ const outerBounds=u=>u.id?gs.find(g=>g.id===u.id):u.items[0];
+ const labelCorridors=new Map(horizontalCorridorPairs(nodes,gs,edges).map(({edge,left,right})=>{
+  const l=outerBounds(left),r=outerBounds(right),low=l.x+l.width,high=r.x;
+  require(high>low,'Group label corridor is blocked: '+edge.id);
+  return [edge.id,{low,high,center:(low+high)/2}];
+ }));
+ return {direction,nodes,edges,groups:gs.reverse(),title:config.title,alignedPorts:true,labelCorridors};
 }
 
 const vectors={left:[-1,0],right:[1,0],top:[0,-1],bottom:[0,1]};
+// Native Excalidraw can shift a bound vertex transversely by half a pixel.
+// Preserve binding but snap it back onto the planned orthogonal ray.
+export function snapNativeEndpoints(arrows,routes){
+ for(const [i,a] of arrows.entries()){
+  const ps=a.points.map(([x,y])=>[a.x+x,a.y+y]),r=routes[i];
+  for(const [j,expected,side] of [[0,r.pts[0],r.startSide],[ps.length-1,r.pts.at(-1),r.endSide]]){
+   const [vx,vy]=vectors[side],dx=ps[j][0]-expected[0],dy=ps[j][1]-expected[1];
+   const gap=dx*vx+dy*vy,transverse=dx*vy-dy*vx;
+   require(Math.abs(gap)<=.51&&Math.abs(transverse)<=.51,'Unexpected native endpoint movement: '+r.id);
+   ps[j]=[expected[0]+Math.max(0,gap)*vx,expected[1]+Math.max(0,gap)*vy];
+  }
+  [a.x,a.y]=ps[0];a.points=ps.map(([x,y])=>[x-a.x,y-a.y]);
+  a.width=Math.max(...ps.map(p=>p[0]))-Math.min(...ps.map(p=>p[0]));
+  a.height=Math.max(...ps.map(p=>p[1]))-Math.min(...ps.map(p=>p[1]));
+ }
+}
 const add=(p,v,k)=>[p[0]+k*v[0],p[1]+k*v[1]];
 const segments=p=>p.slice(1).map((b,i)=>[p[i],b]);
 export function routeHits(path,r,pad=0){
  return segments(path).some(([[a,b],[x,y]])=>intersects({x:Math.min(a,x)-.001-pad,y:Math.min(b,y)-.001-pad,width:Math.abs(a-x)+.002+2*pad,height:Math.abs(b-y)+.002+2*pad},r));
 }
 function endpoint(n,side,delta){return shapePort(n,side,delta);}
-// The Mermaid direction is a preferred axis, not a prohibition on real
-// reverse/lateral edges. Prefer that axis whenever the edge changes rank.
+// The incoming ray points opposite the destination face's outward normal.
+// Its axial component must not oppose the actual source-to-target progress.
+function tipPriority(g,e,side){
+ if(e.directed===false)return 0;
+ const a=g.nodes.get(e.from),b=g.nodes.get(e.to),dx=b.col-a.col,dy=b.row-a.row;
+ const [vx,vy]=vectors[side];
+ return arrivalPriority([dx,dy],[-vx,-vy],g.direction,{requireTBReturn:true});
+}
+// Base geometric candidates; the semantic direction remains unchanged.
 function sideOptions(a,b,direction){
  const dx=b.col-a.col,dy=b.row-a.row;
  const horizontal=dx===0?null:dx>0?['right','left']:['left','right'];
@@ -180,8 +266,36 @@ function sideOptions(a,b,direction){
  if(!vertical)options.push(['top','top'],['bottom','bottom']);
  return options;
 }
+// Reserve the forward reading axis for collinear progress. When a connection
+// returns toward an earlier rank, keep its logical direction; TB must
+// enter from below, LR prefers an orthogonal corridor.
+function rankedSideOptions(g,e,forwardOut,forwardIn,decisionAux){
+ const a=g.nodes.get(e.from),b=g.nodes.get(e.to),tb=g.direction==='TB';
+ const axial=tb?b.row-a.row:b.col-a.col,transverse=tb?b.col-a.col:b.row-a.row;
+ const base=sideOptions(a,b,g.direction);
+ const aux=tb?['left','right']:['top','bottom'];
+ const toward=transverse>0?[aux[1],aux[0]]:[aux[0],aux[1]];
+ const primary=tb?['bottom','top']:['right','left'];
+ let preferred=[];
+ if(e.directed!==false&&axial<0){
+  if(tb){
+   // The head faces up into the target's bottom. For a diagonal return,
+   // prefer the source-side vertex toward the target, then alternate exits.
+   if(transverse)preferred.push([toward[0],'bottom']);
+   preferred.push(['top','bottom'],['left','bottom'],['right','bottom'],['bottom','bottom']);
+  }else{
+   if(transverse)preferred.push(toward);
+   preferred.push([aux[0],aux[0]],[aux[1],aux[1]]);
+  }
+ }else if(e.directed!==false&&axial>0&&transverse&&(forwardOut.has(e.from)||forwardIn.has(e.to)||decisionAux.has(e.id))){
+  preferred.push([forwardOut.has(e.from)||decisionAux.has(e.id)?toward[0]:primary[0],forwardIn.has(e.to)?toward[1]:primary[1]]);
+ }
+ const unique=new Map();
+ for(const pair of [...preferred,...base]){const k=pair.join(':');if(!unique.has(k))unique.set(k,pair);}
+ return [...unique.values()];
+}
 const uniqueSorted = arr=>[...new Set(arr)].sort((a,b)=>a-b);
-function attemptRoutes(g,obstacles,options,choices){
+function attemptRoutes(g,obstacles,options,choices,policy){
  // Port counts and offsets depend on the complete assignment; a fallback
  // must recompute all ports rather than move one endpoint after routing.
  const boxes=[...g.nodes.values()],slots=new Map();
@@ -199,13 +313,18 @@ function attemptRoutes(g,obstacles,options,choices){
   slot.sort((a,b)=>(h?a.other.row-b.other.row:a.other.col-b.other.col)||a.e.id.localeCompare(b.e.id,'en'));
   require(slot.length<=7,'Too many edges on one side');
   const dimension=h?slot[0].n.height:slot[0].n.width;
-  const aligned=g.alignedPorts&&slot.length===2?slot.map(({n,other})=>h?n.row===other.row:n.col===other.col):[];
-  // A preferred side is not a reserved apex. One connection uses the
-  // midpoint (the diamond vertex); multiple connections share the face.
-  // Keep an aligned main path straight when only one is aligned; otherwise
-  // distribute symmetrically. Reciprocal aligned ports then match naturally.
-  const anchor=aligned.filter(Boolean).length===1?aligned.indexOf(true):(slot.length-1)/2;
-  const step=Math.min(g.portSpacing??20,dimension/(slot.length+1));
+  const aligned=policy.aligned&&slot.length>1?slot.map(({n,other})=>h?n.row===other.row:n.col===other.col):[];
+  // If a reverse edge must share a primary face, keep the sole forward
+  // collinear connection centered. Without a unique one, use the sole
+  // face-aligned connection or distribute symmetrically.
+  const forward=aligned.map((v,i)=>{
+   const e=slot[i].e,a=g.nodes.get(e.from),b=g.nodes.get(e.to);
+   return v&&e.directed!==false&&(g.direction==='TB'?b.row>a.row&&b.col===a.col:b.col>a.col&&b.row===a.row);
+  });
+  const preferred=forward.filter(Boolean).length===1?forward:aligned;
+  const anchor=preferred.filter(Boolean).length===1?preferred.indexOf(true):(slot.length-1)/2;
+  policy.changed ||= anchor!==(slot.length-1)/2;
+  const step=Math.min(g.portSpacing??20,dimension/(slot.length+1),(dimension/2-6)/Math.max(1,anchor,slot.length-1-anchor));
   slot.forEach(({n,side,k,e},i)=>{
    e[k]=endpoint(n,side,(i-anchor)*step);
    e[k+'Side']=side;
@@ -232,32 +351,83 @@ function attemptRoutes(g,obstacles,options,choices){
  return {routes,crossings};
 }
 export function routesFree(g,obstacles=[],validateCandidate){
+ const forwardOut=new Set(),forwardIn=new Set(),tb=g.direction==='TB';
+ for(const e of g.edges){
+  const a=g.nodes.get(e.from),b=g.nodes.get(e.to);
+  if(e.directed!==false&&(tb?b.row>a.row&&b.col===a.col:b.col>a.col&&b.row===a.row)){
+   forwardOut.add(e.from);forwardIn.add(e.to);
+  }
+ }
+ // Prefer distinct diamond vertices rather than splitting a single apex.
+ // With no collinear successor, opposite-side outcomes use their respective
+ // auxiliary vertices. For outcomes on one side, reserve the forward apex
+ // for the closest-to-axis outcome and the auxiliary apex for the farthest.
+ // The existing collision search can still distribute ports on a shared face.
+ const decisionAux=new Set();
+ for(const n of g.nodes.values()){
+  if(!isDiamond(n)||forwardOut.has(n.id))continue;
+  const out=g.edges.filter(e=>e.from===n.id&&e.directed!==false).map(e=>{
+   const b=g.nodes.get(e.to);
+   return {e,a:tb?b.row-n.row:b.col-n.col,b:tb?b.col-n.col:b.row-n.row};
+  }).filter(e=>e.a>0&&e.b!==0);
+  const sides=[out.filter(e=>e.b<0),out.filter(e=>e.b>0)];
+  if(sides.every(side=>side.length)){
+   for(const side of sides)for(const e of side)decisionAux.add(e.e.id);
+  }else if(out.length>1){
+   out.sort((a,b)=>Math.abs(a.b)-Math.abs(b.b)||a.e.id.localeCompare(b.e.id,'en'));
+   decisionAux.add(out.at(-1).e.id);
+  }
+ }
  const options=g.edges.map(e=>{
-  const defaults=sideOptions(g.nodes.get(e.from),g.nodes.get(e.to),g.direction);
+  const defaults=rankedSideOptions(g,e,forwardOut,forwardIn,decisionAux);
   const preferred=g.preferredSides?.get(e.id);
-  return preferred?[preferred,...defaults.filter(x=>x[0]!==preferred[0]||x[1]!==preferred[1])]:defaults;
+  const pairs=preferred?[preferred,...defaults.filter(x=>x[0]!==preferred[0]||x[1]!==preferred[1])]:defaults;
+  // An explicitly preferred exit does not license a backwards-facing tip.
+  // Perpendicular arrival is valid except for TB returns; use a transverse wrong-way arrival only
+  // as a collision fallback. Keep original priorities within each tier.
+  return pairs.filter(pair=>tipPriority(g,e,pair[1])!==2)
+    .sort((a,b)=>tipPriority(g,e,a[1])-tipPriority(g,e,b[1]));
  });
+ require(options.every(choices=>choices.length),'No direction-consistent arrowhead port');
+ // A diagonal return from a diamond may share the incoming auxiliary apex.
+ // Try the unused reverse-axis exit while preserving its correctly oriented
+ // arrowhead orientation. Keep reciprocal straight pairs on their shared face.
+ for(const [i,e] of g.edges.entries()){
+  const a=g.nodes.get(e.from),b=g.nodes.get(e.to),[s,t]=options[i][0];
+  const axial=tb?b.row-a.row:b.col-a.col,transverse=tb?b.col-a.col:b.row-a.row;
+  const back=tb?'top':'left',aux=tb?['left','right']:['top','bottom'];
+  if(!isDiamond(a)||e.directed===false||axial>=0||!transverse||!aux.includes(s)||(tb?t!=='bottom':!aux.includes(t))||g.preferredSides?.has(e.id))continue;
+  const incoming=g.edges.some((q,j)=>q.to===e.from&&q.from!==e.to&&options[j][0][1]===s);
+  const occupied=g.edges.some((q,j)=>j!==i&&(q.from===e.from&&options[j][0][0]===back||q.to===e.from&&options[j][0][1]===back));
+  if(incoming&&!occupied)options[i]=[[back,t],...options[i].filter(pair=>pair[0]!==back||pair[1]!==t)];
+ }
  const initial=options.map(()=>0);
  const MAX_ATTEMPTS=96,MAX_CHANGES=2;
  const queue=[initial],seen=new Set([initial.join(',')]);
  let best=null,firstError=null,attempts=0;
  while(queue.length&&attempts<MAX_ATTEMPTS){
-  const choices=queue.shift();attempts++;
+  const choices=queue.shift();
   const changes=choices.filter(Boolean).length;
   let candidate, failure;
-  try{
-   candidate=attemptRoutes(g,obstacles,options,choices);
-   // Optional caller-side validation (e.g. actual rendered label geometry)
-   // can reject the candidate or report its final crossing count.
-   if(validateCandidate){
-    const actual=validateCandidate(candidate.routes);
-    if(Number.isSafeInteger(actual)&&actual>=0)candidate.crossings=actual;
-   }
-   candidate.changes=changes;
-   if(!best||candidate.crossings<best.crossings||(candidate.crossings===best.crossings&&changes<best.changes))best=candidate;
-   // BFS tries fewer exceptions first; zero-crossing primary returns immediately.
-   if(candidate.crossings===0)return candidate.routes;
-  }catch(e){failure=e;firstError??=e;}
+  // Prefer a centered collinear connection. If that distribution is
+  // blocked, retry symmetric ports on the same faces before changing faces.
+  const policy={aligned:g.alignedPorts,changed:false};
+  for(let i=0;i<2&&attempts<MAX_ATTEMPTS;i++){
+   if(i&&!policy.changed)break;
+   if(i)policy.aligned=false;
+   attempts++;
+   try{
+    candidate=attemptRoutes(g,obstacles,options,choices,policy);
+    // Validate actual native label geometry before accepting an assignment.
+    if(validateCandidate){
+     const actual=validateCandidate(candidate.routes);
+     if(Number.isSafeInteger(actual)&&actual>=0)candidate.crossings=actual;
+    }
+    candidate.changes=changes;
+    if(!best||candidate.crossings<best.crossings||(candidate.crossings===best.crossings&&changes<best.changes))best=candidate;
+    if(candidate.crossings===0)return candidate.routes;
+   }catch(e){failure=e;firstError??=e;}
+  }
   if(changes===MAX_CHANGES)continue;
   // Prefer edges implicated by the actual collision. Search is finite and
   // never accepts side changes merely because they shorten a valid route.
@@ -293,6 +463,7 @@ export function validateFreeRoutes(routes,g,obstacles=[]){
    require((b[0]-a[0])*v[0]+(b[1]-a[1])*v[1]>0,'Route must face outward: '+r.id);
    require(!(isDiamond(n)?diamondInteriorHit(p,n,.51):routeHits(p,{...n,x:n.x+1,y:n.y+1,width:n.width-2,height:n.height-2})),'Route reenters endpoint: '+r.id);
   }
+  require(tipPriority(g,r,r.endSide)!==2,'Arrowhead conflicts with connection direction: '+r.id);
   require(!boxes.some(n=>!own.includes(n.id)&&routeHits(p,n,2))&&!obstacles.some(n=>routeHits(p,n,2)),'Route obscures element: '+r.id);
   for(const q of routes.slice(i+1)){const m=relation(p,tidy(q.pts));require(!m.overlap&&!m.touch,'Ambiguous edge overlap: '+r.id+' / '+q.id);}
  }

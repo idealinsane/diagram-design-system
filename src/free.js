@@ -1,7 +1,7 @@
 import {diamondLabelFits} from './decision-shape.mjs';
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as convert,exportToSvg} from '@excalidraw/excalidraw';
-import {parseFree,routesFree,validateFreeRoutes,routeHits} from './free-plan.mjs';
+import {parseFree,routesFree,validateFreeRoutes,routeHits,snapNativeEndpoints} from './free-plan.mjs';
 import {placeBound,addLabelBackings} from './native-labels.mjs';
 const ink='#1e1e1e', colors={red:'#c92a2a',blue:'#1864ab'};
 const require=(v,m)=>{if(!v)throw Error(m);};
@@ -13,7 +13,13 @@ const style={roughness:0,fillStyle:'solid',strokeColor:ink,strokeWidth:1.6,backg
 export async function renderFree(source,config){
  await document.fonts.ready;
  const measureLabel=value=>Math.ceil(convert([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].width);
- const graph=parseFree(source,config,{measureLabel}),{nodes,edges,groups,title}=graph;
+ const measureLabelHeight=value=>Math.ceil(convert([{type:'text',id:'measure-edge-height',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].height);
+ const fitsStackLine=value=>{
+  const es=convert([{type:'rectangle',id:'stack-probe',x:0,y:0,width:156,height:45,label:{text:value,fontSize:18,fontFamily:6}}],{regenerateIds:false});
+  const t=es.find(e=>e.type==='text'),b=es.find(e=>e.id==='stack-probe');
+  return t?.text===value&&b?.height===45&&t.width<=144&&t.height<=33;
+ };
+ const graph=parseFree(source,config,{measureLabel,measureLabelHeight,fitsStackLine}),{nodes,edges,groups,title}=graph;
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);
  const skeleton=[],obstacles=[],texts=new Map();
  const measure=(value,size=17)=>convert([{type:'text',id:'width-probe',x:0,y:0,text:value,fontSize:size,fontFamily:6}],{regenerateIds:false})[0];
@@ -59,6 +65,7 @@ export async function renderFree(source,config){
   require(scene.length===by.size,'Duplicate scene element ID');
   const boxes=[...nodes.keys()].map(id=>by.get(id)),arrows=routes.map(r=>by.get(r.id));
   require(boxes.every(b=>b&&b.width===nodes.get(b.id).width&&b.height===nodes.get(b.id).height&&b.type===nodes.get(b.id).type),'Node changed size');
+  snapNativeEndpoints(arrows,routes);
   const native=scene.filter(e=>e.type==='text'&&by.get(e.containerId)?.type==='arrow');
   require(native.length===edges.filter(e=>e.label).length,'Lost arrow label');
   for(const n of nodes.values()){
@@ -68,7 +75,15 @@ export async function renderFree(source,config){
   const headerIds=new Set(obstacles.map(o=>o.id)),headers=scene.filter(e=>headerIds.has(e.id));
   require(headers.length===obstacles.length,'Lost heading');
   const routeScene=scene.filter(e=>!e.id.startsWith('free-group-'));
-  placeBound(routeScene,{preferHorizontal:true,obstacles:headers});
+  // Try label positions clear of group boundaries before changing the route.
+  // The boundary is transparent to arrows, but must not run through a label.
+  placeBound(routeScene,{preferHorizontal:true,preferStraight:true,obstacles:headers,
+   labelCenterX:id=>graph.labelCorridors.get(id)?.center,
+   acceptLabel:([x,y,r,b],id)=>{
+    const corridor=graph.labelCorridors.get(id);
+    return (!corridor||(x>=corridor.low+6&&r<=corridor.high-6))&&
+      groups.every(g=>!hit(g,{x,y,width:r-x,height:b-y})||(x>g.x&&y>g.y&&r<g.x+g.width&&b<g.y+g.height));
+   }});
   for(const [i,a] of arrows.entries()){
    const e=edges[i];
    require(a?.startBinding?.elementId===e.from&&a.endBinding?.elementId===e.to&&!a.startArrowhead&&a.endArrowhead===(e.directed?'arrow':null),'Changed edge direction or binding: '+e.id);
@@ -85,6 +100,10 @@ export async function renderFree(source,config){
    require(!arrows.some(a=>a.id!==t.containerId&&routeHits(points(a),t,2)),'Foreign arrow obscures text: '+t.text);
   }
   // Reject a label intersecting its frame edge rather than masking it.
+  for(const t of native){
+   const c=graph.labelCorridors.get(t.containerId);
+   if(c)require(t.x>=c.low+8&&t.x+t.width<=c.high-8,'Label leaves group corridor: '+t.text);
+  }
   for(const g of groups)for(const t of native){
    if(hit(g,t))require(t.x>g.x&&t.y>g.y&&t.x+t.width<g.x+g.width&&t.y+t.height<g.y+g.height,'Label overlaps group boundary: '+t.text);
   }

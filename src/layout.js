@@ -35,8 +35,8 @@ export function relayout(source, options = {}) {
   const place=grid?.cols.get(id)??Math.max(legacy,prev+1);
   prev=place;cols.set(id,place);pos.set(id,[38+place*S,Y]);
  }
- if(compact){
-  const centers=columnCenters(cols,id=>decisions.has(id)?DECISION_WIDTH:W,edges,options.measureLabel,{baseGap:110});
+ if(compact||options.measureLabel){
+  const centers=columnCenters(cols,id=>decisions.has(id)?DECISION_WIDTH:W,edges,options.measureLabel,{baseGap:compact?110:0,minPitch:compact?0:S});
   for(const [id,p] of pos)p[0]=38+centers.get(id);
  }
  if(off.length){
@@ -106,7 +106,7 @@ export function relayout(source, options = {}) {
    }catch{return false;}
   });
   if(!paths.length)throw Error('No legal diamond endpoint route: '+e.from+' → '+e.to);
-  plans.push({...e,id:"edge-"+i,i,c,x,u,fm,tm,initial:paths[0],candidates:paths});
+  plans.push({...e,id:"edge-"+i,i,c,x,u,fm,tm,routeDirection:"LR",initial:paths[0],candidates:paths});
  }
  const obstacles=els.filter(e=>nodes.has(e.id));
  const routed=optimizeRoutes(centerSinglePorts(plans,obstacles),obstacles);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseFree,routesFree,validateFreeRoutes} from '../src/free-plan.mjs';
+import {portOn} from '../src/port-centers.mjs';
 const input='flowchart LR\nA["A"]\nB["B"]\nC["C"]\nD["D"]\nA -->|reads| B\nD --- C';
 const config={positions:{A:[0,0],B:[2,0],C:[0,2],D:[2,2]},groups:[{id:'top',title:'A case',nodes:['A','B']},{id:'bottom',title:'B case',nodes:['C','D']}]};
 test('independent cases preserve all relationships; shared columns create no new relation',()=>{
@@ -38,12 +39,12 @@ test('TB branch uses bottom-to-top ports even if column delta equals/exceeds row
  assert.equal(validateFreeRoutes(routes,g),0);
  assert.deepEqual(routesFree(g),routes);
 });
-test('LR uses horizontal ports even when row delta is greater; real reverse and lateral edges preserve direction',()=>{
+test('progress follows the primary axis; real reverse edges prefer auxiliary faces without changing direction',()=>{
  for(const [direction,from,to,expected] of [
   ['LR',[0,0],[1,3],['right','left']],
-  ['LR',[1,3],[0,0],['left','right']],
+  ['LR',[1,3],[0,0],['top','bottom']],
   ['LR',[0,2],[0,0],['top','bottom']],
-  ['TB',[1,3],[0,0],['top','bottom']],
+  ['TB',[1,3],[0,0],['left','bottom']],
   ['TB',[0,0],[2,0],['right','left']]
  ]){
   const g=parseFree('flowchart '+direction+'\nA["A"]\nB["B"]\nA --> B',{positions:{A:from,B:to}});
@@ -91,7 +92,7 @@ test('compact vertical gaps are 32 without text, wider for text and group bounda
  const gap=(g,a,b)=>g.nodes.get(b).y-(g.nodes.get(a).y+g.nodes.get(a).height);
  const unlabeled=parseFree(graph,cfg),labeled=parseFree(graph.replace('A --> B','A -->|condition| B'),cfg);
  assert.equal(gap(unlabeled,'A','B'),32);
- assert.equal(gap(labeled,'A','B'),56);assert.equal(gap(labeled,'B','C'),32);
+ assert.equal(gap(labeled,'A','B'),102);assert.equal(gap(labeled,'B','C'),32);
  const grouped=parseFree(graph,{...cfg,groups:[{id:'scope',title:'Section',nodes:['B','C']}]});
  assert.ok(gap(grouped,'A','B')>=74);assert.equal(gap(grouped,'B','C'),32);
  assert.equal(validateFreeRoutes(routesFree(grouped),grouped),0);
@@ -100,7 +101,7 @@ test('a long horizontal label expands only its affected grid interval',()=>{
  const src='flowchart LR\nA["A"]\nB["B"]\nC["C"]\nA --> B\nB -->|long label| C';
  const g=parseFree(src,{positions:{A:[0,0],B:[1,0],C:[2,0]},spacing:'compact'},{measureLabel:()=>150});
  const gap=(a,b)=>g.nodes.get(b).x-(g.nodes.get(a).x+g.nodes.get(a).width);
- assert.equal(gap('A','B'),44);assert.ok(gap('B','C')>=180);
+ assert.equal(gap('A','B'),44);assert.ok(gap('B','C')>=233);
  assert.equal(validateFreeRoutes(routesFree(g),g),0);
 });
 test('mode-specific decision vertex preference falls back only if the bottom route is blocked',()=>{
@@ -113,4 +114,132 @@ test('mode-specific decision vertex preference falls back only if the bottom rou
  assert.ok(fallback[1].sideChoice>0);
  assert.equal(fallback[1].startSide,'right');
  assert.equal(validateFreeRoutes(fallback,g,[obstacle]),0);
+});
+test('one collinear connection keeps the midpoint among two or more same-face ports',()=>{
+ for(const direction of ['LR','TB'])for(const count of [2,3]){
+  const grid=p=>direction==='LR'?p:[p[1],p[0]];
+  const names=['B','C','D'].slice(0,count);
+  const src='flowchart '+direction+'\nA["A"]\n'+names.map(n=>n+'["'+n+'"]').join('\n')+'\n'+names.map(n=>'A --> '+n).join('\n');
+  const positions={A:grid([0,0]),...Object.fromEntries(names.map((n,i)=>[n,grid([1,i])]))};
+  const g=parseFree(src,{positions});
+  // Explicit same-face constraint exercises port distribution when the
+  // orthogonal branch face cannot be used, separate from face preference.
+  g.preferredSides=new Map(names.map((_,i)=>['free-edge-'+i,direction==='LR'?['right','left']:['bottom','top']]));
+  const routes=routesFree(g),a=g.nodes.get('A'),axis=direction==='LR'?1:0;
+  const mid=axis?a.y+a.height/2:a.x+a.width/2;
+  assert.equal(routes[0].pts.length,2);assert.equal(routes[0].pts[0][axis],mid);
+  assert.ok(routes.every(r=>r.sideChoice===0));
+  assert.equal(new Set(routes.map(r=>r.pts[0][axis])).size,count);
+  assert.equal(validateFreeRoutes(routes,g),0);assert.deepEqual(routesFree(g),routes);
+ }
+});
+test('a blocked aligned midpoint falls back to symmetric ports before changing faces',()=>{
+ const g=parseFree('flowchart LR\nA["A"]\nB["B"]\nC["C"]\nA --> B\nA --> C',{positions:{A:[0,0],B:[1,0],C:[1,1]}});
+ g.preferredSides=new Map([['free-edge-0',['right','left']],['free-edge-1',['right','left']]]);
+ const a=g.nodes.get('A'),mid=a.y+a.height/2,block={id:'heading',x:a.x+a.width+4,y:mid-1,width:12,height:2};
+ const r=routesFree(g,[block]);
+ assert.ok(r.every(e=>e.sideChoice===0&&e.startSide==='right'&&e.endSide==='left'));
+ assert.ok(r.every(e=>e.pts[0][1]!==mid));assert.equal(r[0].pts[0][1]+r[1].pts[0][1],mid*2);
+ assert.equal(validateFreeRoutes(r,g,[block]),0);assert.deepEqual(routesFree(g,[block]),r);
+});
+test('reserve forward vertex and arrival face; route feedback along secondary axis',()=>{
+ for(const direction of ['LR','TB']){
+  const grid=p=>direction==='LR'?p:[p[1],p[0]];
+  const src='flowchart '+direction+'\nA["Start"]\nD{"Continue?"}\nB["Next"]\nR["Retry"]\nA --> D\nD -->|yes| B\nD -->|no| R\nR --> A';
+  const g=parseFree(src,{positions:{A:grid([0,0]),D:grid([1,0]),B:grid([2,0]),R:grid([2,1])}});
+  const routes=routesFree(g);
+  const [incoming,main,branch,feedback]=routes;
+  const forward=direction==='LR'?['right','left']:['bottom','top'];
+  const auxiliary=direction==='LR'?['bottom','top']:['right','left'];
+  assert.deepEqual([incoming.startSide,incoming.endSide],forward);
+  assert.deepEqual([main.startSide,main.endSide],forward);assert.equal(main.pts.length,2);
+  assert.equal(branch.startSide,auxiliary[0]);
+  assert.deepEqual([feedback.startSide,feedback.endSide],direction==='TB'?['left','bottom']:auxiliary.slice().reverse());
+  assert.equal(feedback.from,'R');assert.equal(feedback.to,'A');
+  assert.equal(validateFreeRoutes(routes,g),0);assert.deepEqual(routesFree(g),routes);
+ }
+});
+test('same-rank reverse corridor prefers side ports; blocked alternatives may use axial reverse',()=>{
+ const g=parseFree('flowchart LR\nA["A"]\nB["B"]\nA --> B',{positions:{A:[1,0],B:[0,0]}});
+ const [r]=routesFree(g);assert.deepEqual([r.startSide,r.endSide],['top','top']);assert.equal(r.from,'A');assert.equal(r.to,'B');
+ // Both auxiliary departure faces are blocked immediately; retain actual
+ // direction through the otherwise valid axial channel instead of losing it.
+ const a=g.nodes.get('A'),blocks=[
+  {id:'top',x:a.x,y:a.y-25,width:a.width,height:20},
+  {id:'bottom',x:a.x,y:a.y+a.height+5,width:a.width,height:20}
+ ];
+ const [f]=routesFree(g,blocks);assert.deepEqual([f.startSide,f.endSide],['left','right']);assert.equal(validateFreeRoutes([f],g,blocks),0);
+});
+
+test('decision outcomes prefer distinct apexes even when neither is collinear',()=>{
+ for(const direction of ['LR','TB'])for(const [targets,expected] of [
+  [[[1,0],[1,2]],['top','bottom']],
+  [[[1,2],[1,3]],['right','bottom']],
+  [[[1,0],[1,1],[1,2]],['top','right','bottom']]
+ ]){
+  const grid=p=>direction==='LR'?p:[p[1],p[0]], transpose={top:'left',bottom:'right',right:'bottom'};
+  const names=['A','B','C'].slice(0,targets.length);
+  const src='flowchart '+direction+'\nD{"Ready?"}\n'+names.map(n=>n+'["'+n+'"]').join('\n')+'\n'+names.map(n=>'D -->|'+n+'| '+n).join('\n');
+  const g=parseFree(src,{positions:{D:grid([0,1]),...Object.fromEntries(names.map((n,i)=>[n,grid(targets[i])]))}});
+  const r=routesFree(g);
+  assert.deepEqual(r.map(e=>e.startSide),expected.map(s=>direction==='LR'?s:transpose[s]));
+  assert.ok(r.every(e=>portOn(e.pts[0],g.nodes.get('D'),.01,e.pts[1]).offset===0));
+  assert.deepEqual(r.map(e=>[e.from,e.to,e.label]),names.map(n=>['D',n,n]));
+  assert.equal(validateFreeRoutes(r,g),0);assert.deepEqual(routesFree(g),r);
+ }
+});
+test('blocked diamond auxiliary apex permits shared-face fallback',()=>{
+ const g=parseFree('flowchart LR\nD{"Ready?"}\nA["First"]\nB["Second"]\nD -->|first| A\nD -->|second| B',{positions:{D:[0,1],A:[1,0],B:[1,2]}});
+ const d=g.nodes.get('D'),block={id:'block',x:d.x+d.width/2-20,y:d.y+d.height+3,width:40,height:26};
+ const r=routesFree(g,[block]);
+ assert.equal(r[0].startSide,'top');assert.equal(r[1].startSide,'right');
+ assert.ok(r[1].sideChoice>0);assert.equal(validateFreeRoutes(r,g,[block]),0);
+});
+
+test('terminal arrowhead must not oppose actual axial progress even under a conflicting port preference',()=>{
+ for(const direction of ['LR','TB'])for(const reverse of [false,true]){
+  const grid=p=>direction==='LR'?p:[p[1],p[0]];
+  const g=parseFree('flowchart '+direction+'\nA["A"]\nB["B"]\nA --> B',{positions:{A:grid([reverse?2:0,0]),B:grid([reverse?0:2,0])}});
+  const wrong=direction==='LR'?(reverse?'left':'right'):(reverse?'top':'bottom');
+  g.preferredSides=new Map([['free-edge-0',[wrong,wrong]]]);
+  const [r]=routesFree(g);
+  assert.notEqual(r.endSide,wrong);
+  const [p,q]=r.pts.slice(-2),axis=direction==='LR'?0:1;
+  assert.ok((q[axis]-p[axis])*(reverse?-1:1)>=0);
+  assert.equal(r.from,'A');assert.equal(r.to,'B');assert.equal(validateFreeRoutes([r],g),0);
+ }
+});
+
+test('diagonal feedback uses an unused diamond vertex rather than sharing its distinct incoming vertex',()=>{
+ for(const direction of ['LR','TB']){
+  const grid=p=>direction==='LR'?p:[p[1],p[0]];
+  const g=parseFree('flowchart '+direction+'\nA["Develop"]\nB["Review"]\nD{"Revise?"}\nE["Release"]\nA --> B\nB --> D\nD -->|yes| A\nD -->|no| E',{positions:{A:grid([0,0]),B:grid([1,0]),D:grid([1,1]),E:grid([2,1])}});
+  const r=routesFree(g),d=g.nodes.get('D');
+  assert.deepEqual([r[2].startSide,r[2].endSide],direction==='LR'?['left','bottom']:['top','bottom']);
+  assert.equal(portOn(r[2].pts[0],d,.01,r[2].pts[1]).offset,0);
+  assert.equal(portOn(r[1].pts.at(-1),d,.01,r[1].pts.at(-2)).offset,0);
+  assert.equal(r[2].to,'A');assert.equal(validateFreeRoutes(r,g),0);
+ }
+});
+
+test('TB true return always enters below, including when the preferred source side is blocked',()=>{
+ const src='flowchart TB\nA["Retry"]\nB["Earlier"]\nA --> B';
+ const g=parseFree(src,{positions:{A:[1,2],B:[0,0]}});
+ const a=g.nodes.get('A'),b=g.nodes.get('B'),blocks=[{id:'left',x:a.x-35,y:a.y+a.height/2-10,width:30,height:20}];
+ const [r]=routesFree(g,blocks);
+ assert.equal(r.endSide,'bottom');assert.notEqual(r.startSide,'left');
+ assert.ok(r.pts.at(-1)[1]<r.pts.at(-2)[1]);
+ assert.equal(validateFreeRoutes([r],g,blocks),0);
+ const bottom={id:'bottom',x:b.x+b.width/2-20,y:b.y+b.height+3,width:40,height:26};
+ assert.throws(()=>routesFree(g,[bottom]),/No valid route assignment/);
+});
+test('stack is explicit, rectangular, one-column and a leaf group',()=>{
+ const src='flowchart TB\nA["A"]\nB["B"]\nC["C"]\nA --> B\nB --> C';
+ const config={positions:{A:[0,0],B:[0,1],C:[0,2]},spacing:'compact'};
+ const g={id:'g',title:'Group',nodes:['A','B']};
+ assert.equal(parseFree(src,{...config,groups:[g]}).nodes.get('A').height,83);
+ assert.equal(parseFree(src,{...config,groups:[{...g,layout:'stack'}]}).nodes.get('A').height,45);
+ assert.throws(()=>parseFree(src,{...config,groups:[{...g,layout:'bad'}]}),/Unknown group layout/);
+ assert.throws(()=>parseFree(src,{...config,positions:{...config.positions,B:[1,1]},groups:[{...g,layout:'stack'}]}),/Stack must contain rectangles/);
+ assert.throws(()=>parseFree(src,{...config,groups:[{...g,nodes:['A','B','C'],layout:'stack'},{...g,id:'inner'}]}),/Stack must be a leaf group/);
 });

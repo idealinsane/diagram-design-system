@@ -5,6 +5,7 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs'
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {portOn} from '../src/port-centers.mjs';
 const cli=fileURLToPath(new URL('../cli.mjs',import.meta.url));
 test('free CLI renders independent cases, native labels and deterministic geometry; invalid input writes nothing',t=>{
  const dir=mkdtempSync(join(tmpdir(),'dds-free-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
@@ -27,7 +28,7 @@ test('free CLI renders independent cases, native labels and deterministic geomet
  assert.equal(by.get('A').x,by.get('C').x);assert.equal(by.get('B').x,by.get('D').x);
  const geom=elements=>elements.map(e=>({key:e.containerId??e.id,type:e.type,x:e.x,y:e.y,width:e.width,height:e.height,points:e.points,text:e.text}));
  assert.deepEqual(geom(els),geom(read('second')));
- const svg=readFileSync(p('first.svg'),'utf8');assert.match(svg,/검사/);assert.match(svg,/관계/);assert.match(svg,/fill="#fff"/);
+ const svg=readFileSync(p('first.svg'),'utf8');assert.match(svg,/검사/);assert.match(svg,/관계/);assert.match(svg,/<mask[^>]*id="mask-free-edge-1"[^>]*maskUnits="userSpaceOnUse"/);assert.match(svg,/fill="#fff"/);
  writeFileSync(p('config.json'),JSON.stringify({...config,positions:{...config.positions,B:[0,0]}}));
  assert.throws(()=>run('bad'));assert.equal(existsSync(p('bad.excalidraw')),false);assert.equal(existsSync(p('bad.svg')),false);
 });
@@ -80,4 +81,60 @@ test('compact CLI shortens unlabeled runs and expands only the intervals require
  assert.equal(label.text,'자동화 결과를 독립적으로 검증');assert.ok(gap('E','F','x')>=label.width+29);
  assert.ok(a.boundElements.some(e=>e.id===label.id));
  for(const id of ['A','B','C','D','E','F']){assert.equal(by.get(id).width,156);assert.equal(by.get(id).height,83);}
+});
+
+test('group handoff labels stay on the straight TB axis before trying side ports',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-group-handoff-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const p=n=>join(dir,n);
+ // Independent order-workflow author: cancel, retry, and alternative pickup.
+ writeFileSync(p('source.mmd'),"flowchart TB\nA[\"주문 접수\"]\nB{\"재고 충분?\"}\nC[\"주문 취소\"]\nD[\"결제 요청\"]\nE{\"승인 성공?\"}\nF[\"결제 재시도\"]\nG{\"수령 방식?\"}\nH[\"택배 출고\"]\nI[\"방문수령\"]\nJ[\"배송 완료\"]\nK[\"수령 완료\"]\nA --> B\nB -->|충분| D\nB -->|부족| C\nD --> E\nE -->|성공| G\nE -->|실패| F\nF --> D\nG -->|택배| H\nG -->|방문| I\nH --> J\nI --> K");
+ writeFileSync(p('config.json'),JSON.stringify({"spacing":"compact","positions":{"A":[1,0],"B":[1,1],"C":[2,1],"D":[1,2],"E":[1,3],"F":[2,2],"G":[1,4],"H":[0,5],"I":[2,5],"J":[0,6],"K":[2,6]},"groups":[{"id":"order","title":"주문 확인","nodes":["A","B","C"]},{"id":"payment","title":"결제","nodes":["D","E","F"]},{"id":"fulfillment","title":"출고·수령","nodes":["G","H","I"]},{"id":"completion","title":"완료","nodes":["J","K"]}]}));
+ execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8')),by=new Map(elements.map(e=>[e.id,e]));
+ assert.equal(elements.filter(e=>e.type==='arrow').length,11);
+ // The symmetric fulfillment decision has no collinear successor.
+ // Its two native branch labels keep distinct apexes and downward tips.
+ for(const [i,side] of [[7,'left'],[8,'right']]){
+  const a=by.get('free-edge-'+i),d=by.get('G'),ps=a.points.map(([x,y])=>[a.x+x,a.y+y]);
+  const p=portOn(ps[0],d,.51,ps[1]);assert.equal(p.side,side);assert.equal(p.offset,0);
+  assert.ok(ps.at(-1)[1]>ps.at(-2)[1]);
+ }
+ for(const a of elements.filter(e=>e.type==='arrow')){
+  const from=by.get(a.startBinding.elementId),to=by.get(a.endBinding.elementId),delta=to.y+to.height/2-from.y-from.height/2;
+  assert.ok(delta*(a.points.at(-1)[1]-a.points.at(-2)[1])>=0,'TB tip must not oppose progress');
+  if(delta<0){
+   const ps=a.points.map(([x,y])=>[a.x+x,a.y+y]),port=portOn(ps.at(-1),to,.51,ps.at(-2));
+   assert.equal(port.side,'bottom');assert.ok(ps.at(-1)[1]<ps.at(-2)[1],'TB return tip points up');
+  }
+ }
+ const frames=elements.filter(e=>e.id.startsWith('free-group-'));
+ assert.equal(frames.length,4);
+ const toDecision=by.get('free-edge-3'),decision=by.get('E');
+ assert.ok(toDecision.points.every(([x])=>x===toDecision.points[0][0]),'collinear incoming arrow stays straight with multiple decision ports');
+ assert.ok(Math.abs(toDecision.x+toDecision.points.at(-1)[0]-decision.x-decision.width/2)<=.51);
+ for(const [i,from,to,label] of [[1,'B','D','충분'],[4,'E','G','성공']]){
+  const a=by.get('free-edge-'+i), start=by.get(from),end=by.get(to);
+  assert.equal(a.startBinding.elementId,from);assert.equal(a.endBinding.elementId,to);
+  assert.ok(a.points.every(([x])=>x===a.points[0][0]),'handoff should stay vertical: '+a.id);
+  assert.ok(Math.abs(a.y+a.points[0][1]-(start.y+start.height))<=.51);
+  assert.ok(Math.abs(a.y+a.points.at(-1)[1]-end.y)<=.51);
+  const text=elements.find(e=>e.containerId===a.id&&e.type==='text');
+  assert.equal(text.text,label);
+  assert.ok(frames.every(g=>text.x+text.width<=g.x||text.x>=g.x+g.width||text.y+text.height<=g.y||text.y>=g.y+g.height||
+   (text.x>g.x&&text.y>g.y&&text.x+text.width<g.x+g.width&&text.y+text.height<g.y+g.height)));
+ }
+});
+
+test('LR CLI separates incoming apex and diagonal feedback while preserving its upward tip',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-feedback-apex-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const p=n=>join(dir,n);
+ writeFileSync(p('source.mmd'),'flowchart LR\nA["개발"]\nB["코드 리뷰"]\nD{"수정 필요?"}\nE["배포"]\nA --> B\nB --> D\nD -->|예| A\nD -->|아니오| E');
+ writeFileSync(p('config.json'),JSON.stringify({spacing:'compact',positions:{A:[0,0],B:[1,0],D:[1,1],E:[2,1]}}));
+ execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8')),by=new Map(elements.map(e=>[e.id,e]));
+ const d=by.get('D'),abs=a=>a.points.map(([x,y])=>[a.x+x,a.y+y]),back=by.get('free-edge-2'),incoming=by.get('free-edge-1'),main=by.get('free-edge-3'),bp=abs(back),ip=abs(incoming),mp=abs(main);
+ for(const [point,adj,side] of [[bp[0],bp[1],'left'],[ip.at(-1),ip.at(-2),'top'],[mp[0],mp[1],'right']]){
+  const port=portOn(point,d,.51,adj);assert.equal(port.side,side);assert.equal(port.offset,0);
+ }
+ assert.ok(bp.at(-1)[1]<bp.at(-2)[1]);assert.ok(mp.at(-1)[0]>mp.at(-2)[0]);
+ assert.equal(back.endBinding.elementId,'A');assert.equal(main.endBinding.elementId,'E');
+ assert.equal(back.endArrowhead,'arrow');assert.equal(main.endArrowhead,'arrow');
 });
