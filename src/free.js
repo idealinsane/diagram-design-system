@@ -77,8 +77,13 @@ export async function renderFree(source,config){
   const routeScene=scene.filter(e=>!e.id.startsWith('free-group-'));
   // Try label positions clear of group boundaries before changing the route.
   // The boundary is transparent to arrows, but must not run through a label.
-  placeBound(routeScene,{preferHorizontal:true,preferStraight:true,obstacles:headers,acceptLabel:([x,y,r,b])=>
-   groups.every(g=>!hit(g,{x,y,width:r-x,height:b-y})||(x>g.x&&y>g.y&&r<g.x+g.width&&b<g.y+g.height))});
+  placeBound(routeScene,{preferHorizontal:true,preferStraight:true,obstacles:headers,
+   labelCenterX:id=>graph.labelCorridors.get(id)?.center,
+   acceptLabel:([x,y,r,b],id)=>{
+    const corridor=graph.labelCorridors.get(id);
+    return (!corridor||(x>=corridor.low+6&&r<=corridor.high-6))&&
+      groups.every(g=>!hit(g,{x,y,width:r-x,height:b-y})||(x>g.x&&y>g.y&&r<g.x+g.width&&b<g.y+g.height));
+   }});
   for(const [i,a] of arrows.entries()){
    const e=edges[i];
    require(a?.startBinding?.elementId===e.from&&a.endBinding?.elementId===e.to&&!a.startArrowhead&&a.endArrowhead===(e.directed?'arrow':null),'Changed edge direction or binding: '+e.id);
@@ -95,6 +100,10 @@ export async function renderFree(source,config){
    require(!arrows.some(a=>a.id!==t.containerId&&routeHits(points(a),t,2)),'Foreign arrow obscures text: '+t.text);
   }
   // Reject a label intersecting its frame edge rather than masking it.
+  for(const t of native){
+   const c=graph.labelCorridors.get(t.containerId);
+   if(c)require(t.x>=c.low+8&&t.x+t.width<=c.high-8,'Label leaves group corridor: '+t.text);
+  }
   for(const g of groups)for(const t of native){
    if(hit(g,t))require(t.x>g.x&&t.y>g.y&&t.x+t.width<g.x+g.width&&t.y+t.height<g.y+g.height,'Label overlaps group boundary: '+t.text);
   }

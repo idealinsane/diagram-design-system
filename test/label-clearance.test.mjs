@@ -82,3 +82,26 @@ test('aligned vertical peers keep ports and independently safe fallback',()=>{
  es=make();placeBound(es,{obstacles:[{id:'obstacle',x:80,y:5,width:40,height:57}]});
  assert.notEqual(es[2].y,es[3].y);assert.deepEqual(es[1].points.at(-1),[0,160]);
 });
+test('free: request and response use the actual outside gap between unequal actor frames',t=>{
+ const src='flowchart TB\nU["신청"]\nR["접수"]\nD{"재고 있음?"}\nA["등록"]\nW["대기"]\nM["결과 전송"]\nV["결과 수신"]\nU -->|예약 요청| R\nR --> D\nD -->|있음| A\nD -->|없음| W\nA --> M\nW --> M\nM -->|예약·대기 결과| V';
+ const cfg={spacing:'compact',positions:{U:[0,0],R:[1.5,0],D:[1.5,1],A:[1,2],W:[2,2],M:[1.5,3],V:[0,3]},
+  groups:[{id:'user',title:'이용자',nodes:['U','V']},{id:'service',title:'도서관 서비스',nodes:['R','D','A','W','M']}],dashed:[6]};
+ const {elements}=render(t,'free',src,cfg),left=elements.find(e=>e.id==='free-group-user'),right=elements.find(e=>e.id==='free-group-service');
+ const lo=left.x+left.width,hi=right.x;
+ const labels=elements.filter(e=>e.type==='text'&&['예약 요청','예약·대기 결과'].includes(e.text));
+ assert.equal(labels.length,2);
+ for(const l of labels){
+  assert.ok(l.x>=lo+8&&l.x+l.width<=hi-8,JSON.stringify({lo,hi,l:l.text,x:l.x,w:l.width}));
+  assert.ok(Math.abs(l.x+l.width/2-(lo+hi)/2)<.51);
+ }
+ assert.equal(elements.filter(e=>e.type==='arrow').length,7);
+});
+for(const spacing of ['standard','compact'])test('sequence '+spacing+': reciprocal skip messages share one safe vertical axis',t=>{
+ const src='sequenceDiagram\nparticipant A as 앱\nparticipant B as 중계\nparticipant C as 서비스\nA->>C: 긴 요청 문구\nC-->>A: 결과';
+ const cfg={spacing,messages:[{from:'A',to:'C',text:'긴 요청 문구',role:'request'},{from:'C',to:'A',text:'결과',role:'response'}]};
+ const {elements}=render(t,'sequence',src,cfg);
+ const [a,b]=['긴 요청 문구','결과'].map(text=>elements.find(e=>e.type==='text'&&e.text===text));
+ assert.ok(Math.abs(a.x+a.width/2-b.x-b.width/2)<.51);
+ const lines=elements.filter(e=>e.id.startsWith('lifeline-'));
+ for(const t of [a,b])assert.ok(lines.every(l=>l.x<t.x-9||l.x>t.x+t.width+9));
+});

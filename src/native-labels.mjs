@@ -107,7 +107,7 @@ function alignVerticalLabels(labels,arrows,boxes,placed,acceptLabel){
    let chosen=null;
    for(const y of trials){
     const bs=rs.map(r=>rect(r.a[0]-r.t.width/2,y-r.t.height/2,r.t.width,r.t.height,2));
-    if(bs.some((b,i)=>!acceptLabel(b)||boxes.some(n=>hit(b,n.b))||
+    if(bs.some((b,i)=>!acceptLabel(b,rs[i].t.containerId)||boxes.some(n=>hit(b,n.b))||
      placed.some(l=>!memberEntries.has(l)&&hit(b,l.b))||bs.slice(i+1).some(q=>hit(b,q))||
      [...arrows.values()].some(a=>a!==rs[i].arrow&&segs(a.p).some(s=>hit(b,segBox(s,3))))))continue;
     chosen={y,bs};break;
@@ -126,7 +126,7 @@ function alignVerticalLabels(labels,arrows,boxes,placed,acceptLabel){
  return aligned;
 }
 export class LabelPlacementError extends Error {}
-export function placeBound(elements,{preferHorizontal=false,preferStraight=false,preserveEnd=false,obstacles=[],peers=[],acceptLabel=()=>true}={}){
+export function placeBound(elements,{preferHorizontal=false,preferStraight=false,preserveEnd=false,obstacles=[],peers=[],acceptLabel=()=>true,labelCenterX=()=>undefined}={}){
  const arrows=new Map(elements.filter(x=>x.type==='arrow').map(e=>[e.id,{e,p:abs(e)}]));
  const boxes=elements.filter(e=>isNodeShape(e)&&e.id!=='exception-lane').map(e=>({id:e.id,b:rect(e.x,e.y,e.width,e.height,3)}));
  const labels=elements.filter(x=>x.type==='text'&&arrows.has(x.containerId)).sort((a,b)=>b.width-a.width||a.containerId.localeCompare(b.containerId,'en'));
@@ -181,9 +181,13 @@ export function placeBound(elements,{preferHorizontal=false,preferStraight=false
     placed.some(b=>ss.some(s=>hit(segBox(s,3),b.b)))))continue;
    for(let j=0;j<ss.length;j++){
     const [u,v]=ss[j];if(Math.hypot(v[0]-u[0],v[1]-u[1])<20)continue;
-    for(const q of [0.5,0.38,0.62,0.25,0.75]){
+    const anchor=labelCenterX(t.containerId),qs=[0.5,0.38,0.62,0.25,0.75];
+    if(Number.isFinite(anchor)&&u[1]===v[1]&&v[0]!==u[0]){
+     const q=(anchor-u[0])/(v[0]-u[0]);if(q>0&&q<1)qs.unshift(q);
+    }
+    for(const q of qs){
      const {at,p}=centered(cand.p,j,q,preserveEnd), b=rect(at[0]-t.width/2,at[1]-t.height/2,t.width,t.height,2);
-     if(!acceptLabel(b)||boxes.some(x=>hit(b,x.b))||placed.some(x=>hit(b,x.b)))continue;
+     if(!acceptLabel(b,t.containerId)||boxes.some(x=>hit(b,x.b))||placed.some(x=>hit(b,x.b)))continue;
      if(other.some(x=>segs(x.p).some(s=>hit(b,segBox(s,3)))))continue;
      // The native arrowhead is measured from the final segment after
      // the label's center point has been inserted. Never mask it.
@@ -202,13 +206,13 @@ export function placeBound(elements,{preferHorizontal=false,preferStraight=false
      // A label wider than a horizontal run must not obscure its elbow.
      const horizontal=u[1]===v[1];
      if(preferHorizontal&&ss.length>1&&horizontal&&(b[0]<Math.min(u[0],v[0])+3||b[2]>Math.max(u[0],v[0])-3))continue;
-     hits.push({b,p,at,path:cand.p,j,deficit,rank:preferHorizontal&&!horizontal?1:0,cost:(cand.shift?100+Math.abs(cand.shift):0)+Math.abs(j-(ss.length-1)/2)*9+Math.abs(q-.5)*15,shift:cand.shift});
+     hits.push({b,p,at,path:cand.p,j,deficit,anchorError:Number.isFinite(anchor)?Math.abs(at[0]-anchor):0,rank:preferHorizontal&&!horizontal?1:0,cost:(cand.shift?100+Math.abs(cand.shift):0)+Math.abs(j-(ss.length-1)/2)*9+Math.abs(q-.5)*15,shift:cand.shift});
     }
    }
   }
   // In compact flow, do not introduce a detour merely to make a label
   // horizontal when the existing straight path already has safe clearance.
-  hits.sort((x,y)=>(preferStraight?Number(!!x.shift)-Number(!!y.shift):0)||x.rank-y.rank||x.deficit-y.deficit||x.cost-y.cost);
+  hits.sort((x,y)=>(preferStraight?Number(!!x.shift)-Number(!!y.shift):0)||x.rank-y.rank||x.anchorError-y.anchorError||x.deficit-y.deficit||x.cost-y.cost);
   if(!hits.length)throw new LabelPlacementError('읽을 공간이 없는 화살표 라벨: '+t.containerId+' '+t.text);
   const q=hits[0];a.p=q.p;
   t.x=q.at[0]-t.width/2;t.y=q.at[1]-t.height/2;

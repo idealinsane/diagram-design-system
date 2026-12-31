@@ -1,7 +1,7 @@
 import {isDiamond,shapePort,diamondInteriorHit,validateDecisionBranches,DECISION_WIDTH,DECISION_HEIGHT} from './decision-shape.mjs';
 import {tidy, optimizeRoutes, relation, arrivalPriority} from './route-candidates.mjs';
 import {checkCenteredPorts,portOn} from './port-centers.mjs';
-import {horizontalLabelGap,labelRunGap} from './label-clearance.mjs';
+import {horizontalLabelGap,labelRunGap,LABEL_HEAD,LABEL_PAD,LABEL_SHAFT} from './label-clearance.mjs';
 
 const fail = message => { throw Error(message); };
 const require = (condition, message) => { if (!condition) fail(message); };
@@ -19,6 +19,27 @@ const grid = value => Array.isArray(value) && value.length===2 && value.every(v=
 // Standard spacing retains the existing grid as a minimum.
 const defaultLabelWidth=s=>Math.ceil([...s].reduce((w,c)=>w+(/[\u2e80-\uffff]/u.test(c)?14:c===' '?4:8),0));
 const BASE_GAP=32;
+// A connection between horizontally disjoint outer visual units
+// has one shared label corridor, independent of its individual endpoint boxes.
+function horizontalCorridorPairs(nodes,groups,edges){
+ const unit=id=>{
+  const parent=groups.filter(g=>g.nodes.includes(id)).sort((a,b)=>b.nodes.length-a.nodes.length)[0];
+  const ids=parent?.nodes??[id],items=ids.map(id=>nodes.get(id));
+  return {id:parent?.id,items,min:Math.min(...items.map(n=>n.col)),max:Math.max(...items.map(n=>n.col))};
+ };
+ return edges.flatMap(edge=>{
+  const a=nodes.get(edge.from),b=nodes.get(edge.to);
+  if(!edge.label||a.col===b.col)return [];
+  const u=unit(a.id),v=unit(b.id);
+  if((!u.id&&!v.id)||(u.id&&u.id===v.id)||(a.row!==b.row&&(!u.id||!v.id)))return [];
+  const [left,right]=u.max<v.min?[u,v]:v.max<u.min?[v,u]:[];
+  return left?[{edge,left,right}]:[];
+ });
+}
+function corridorMargin(unit,directed){
+ return Math.max(12,LABEL_PAD+LABEL_SHAFT+(directed?LABEL_HEAD:0)-(unit.id?18:0));
+}
+
 function arrangeCompact(nodes,edges,rawGroups,direction,measureLabel,measureLabelHeight,standard=false){
  const ns=[...nodes.values()], groups=(Array.isArray(rawGroups)?rawGroups:[])
   .filter(g=>object(g)&&Array.isArray(g.nodes)&&g.nodes.length&&g.nodes.every(id=>nodes.has(id)))
@@ -60,6 +81,13 @@ function arrangeCompact(nodes,edges,rawGroups,direction,measureLabel,measureLabe
    ensure(a.col,b.col,a.width/2+b.width/2+Math.max(Math.max(BASE_GAP,label?label+30:BASE_GAP)+distinctMargins(a,b),label?horizontalLabelGap(label,14,e.directed):BASE_GAP));
   else if(label)
    ensure(a.col,b.col,Math.max(label+48,horizontalLabelGap(label,14,e.directed)));
+ }
+ // Reserve width between the OUTER frame bounds, including branches
+ // on other rows and all nested horizontal padding.
+ for(const {edge,left,right} of horizontalCorridorPairs(nodes,rawGroups??[],edges)){
+  const gap=Math.ceil(measureLabel(edge.label))+2*Math.max(corridorMargin(left,edge.directed),corridorMargin(right,edge.directed))+1;
+  for(const a of left.items)for(const b of right.items)
+   ensure(a.col,b.col,a.width/2+b.width/2+18*(membership(a).length+membership(b).length)+gap);
  }
  const ranks=[...new Set(ns.map(n=>n.row))].sort((a,b)=>a-b), centers=new Map();
  const rowNodes=r=>ns.filter(n=>n.row===r);
@@ -188,7 +216,13 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth,measure
  }
  for(const a of gs)for(const b of gs)if(a!==b&&!subset(a,b)&&!subset(b,a))require(!intersects(a,b),'Group frames overlap: '+a.id+' / '+b.id);
  if(config.title!==undefined)require(clean(config.title),'Invalid title');
- return {direction,nodes,edges,groups:gs.reverse(),title:config.title,alignedPorts:true};
+ const outerBounds=u=>u.id?gs.find(g=>g.id===u.id):u.items[0];
+ const labelCorridors=new Map(horizontalCorridorPairs(nodes,gs,edges).map(({edge,left,right})=>{
+  const l=outerBounds(left),r=outerBounds(right),low=l.x+l.width,high=r.x;
+  require(high>low,'Group label corridor is blocked: '+edge.id);
+  return [edge.id,{low,high,center:(low+high)/2}];
+ }));
+ return {direction,nodes,edges,groups:gs.reverse(),title:config.title,alignedPorts:true,labelCorridors};
 }
 
 const vectors={left:[-1,0],right:[1,0],top:[0,-1],bottom:[0,1]};

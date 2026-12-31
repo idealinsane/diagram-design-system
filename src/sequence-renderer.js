@@ -87,7 +87,9 @@ export const renderSequence=async(source,config)=>{
   if(!a||a.startArrowhead||a.endArrowhead!=='arrow'||Math.sign(a.points.at(-1)[0])!==Math.sign(m.end-m.x))throw Error('메시지 방향 불일치: '+m.text);
   if(!l||!a.boundElements?.some(e=>e.id===l.id)||l.text!==m.text||l.strokeColor!==K||a.strokeStyle!==(m.dashed?'dashed':'solid'))throw Error('메시지 저장 불일치: '+m.text);
   if(Math.abs(m.end-m.cx)-l.width/2<LABEL_HEAD+LABEL_PAD+LABEL_SHAFT)throw Error('메시지 라벨과 화살촉 간격 부족: '+m.text);
-  if(l.width/2+9>=Math.min(...[...positions.values()].map(x=>Math.abs(x-m.cx))))throw Error('메시지 라벨이 참가자 세로선에 닿음: '+m.text);
+  const center=l.x+l.width/2;
+  if(Math.abs(center-m.cx)>.51)throw Error('공통 메시지 축에서 벗어난 라벨: '+m.text);
+  if([...positions.values()].some(x=>x>=l.x-9&&x<=l.x+l.width+9))throw Error('메시지 라벨이 참가자 세로선에 닿음: '+m.text);
  }
  const svg=await exportToSvg({elements:els,files:{},appState:{viewBackgroundColor:'#ffffff',exportBackground:true},exportPadding:17,skipInliningFonts:true});
  document.querySelector('#diagram').replaceChildren(svg);

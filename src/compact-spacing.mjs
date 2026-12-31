@@ -24,11 +24,14 @@ export function columnCenters(cols,widthOf,edges,measure,{baseGap=40,labelPad=56
 }
 export function sequenceCenters(order,messages,measure,{base=168,labelPad=64,origin=144,spans=[],fontSize=17}={}){
  const index=new Map(order.map((id,i)=>[id,i])),gaps=Array(order.length-1).fill(base);
+ const pairSlots=new Map();
  const slot=(from,to)=>{
   const a=index.get(from),b=index.get(to),lo=Math.min(a,b),hi=Math.max(a,b);
   // Same tie-break as the standard renderer: an even span uses the gap on
   // the receiving side of the central lifeline, never a foreign lifeline.
-  return lo+Math.floor((hi-lo-1)/2)+(Math.abs(a-b)%2===0&&b>a?1:0);
+  const key=lo+':'+hi;
+  if(!pairSlots.has(key))pairSlots.set(key,lo+Math.floor((hi-lo-1)/2)+(Math.abs(a-b)%2===0&&b>a?1:0));
+  return pairSlots.get(key);
  };
  for(const m of messages){
   const width=Math.ceil(measure(m.text));if(!Number.isFinite(width)||width<0)throw Error('Invalid label width');
