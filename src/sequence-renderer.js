@@ -36,7 +36,7 @@ export const renderSequence=async(source,config)=>{
   const width=Math.max(0,...events.filter(e=>e.type==='alt'||e.type==='else').map(e=>[...(e.type==='alt'?'조건 · ':'또는 · ')+e.text].reduce((n,c)=>n+(c===' '?5:16),23)));
   return {from:ids[0],to:ids.at(-1),width:width-54};
  });
- const dynamic=sequenceCenters(order,data.events.filter(e=>e.type==='msg'),measureLabel,{spans,base:compact?actorWidth+24:stride,origin:Math.max(X,actorWidth/2+72)});
+ const dynamic=sequenceCenters(order,data.events.filter(e=>e.type==='msg'),measureLabel,{spans,base:compact?actorWidth+24:stride,origin:Math.max(X,actorWidth/2+72),participantWidth:actorWidth});
  const positions=dynamic.positions;
  let y=102+extraHeight;
  const marks=data.events.map(e=>{const now=y;y+=e.type==='msg'?48:e.type==='end'?24:35;return now;});
@@ -89,10 +89,13 @@ export const renderSequence=async(source,config)=>{
   if(Math.abs(m.end-m.cx)-l.width/2<LABEL_HEAD+LABEL_PAD+LABEL_SHAFT)throw Error('메시지 라벨과 화살촉 간격 부족: '+m.text);
   const center=l.x+l.width/2;
   if(Math.abs(center-m.cx)>.51)throw Error('공통 메시지 축에서 벗어난 라벨: '+m.text);
-  if([...positions.values()].some(x=>x>=l.x-9&&x<=l.x+l.width+9))throw Error('메시지 라벨이 참가자 세로선에 닿음: '+m.text);
+  // Project both edges of each participant rectangle down its lifeline.
+  // A message caption belongs in the channel OUTSIDE every participant column.
+  if(order.some(id=>{const actor=byId.get('actor-'+id);return l.x<actor.x+actor.width+12-.01&&l.x+l.width>actor.x-12+.01;}))
+   throw Error('메시지 라벨이 참가자 박스의 수직 투영 영역을 침범함: '+m.text);
  }
  const svg=await exportToSvg({elements:els,files:{},appState:{viewBackgroundColor:'#ffffff',exportBackground:true},exportPadding:17,skipInliningFonts:true});
  document.querySelector('#diagram').replaceChildren(svg);
- const summary={roleChecks,guardLeftInset:10,frames:[...new Set(frames.values())].map(f=>({x:f.x,width:f.width})),participants:data.actors.size,messages:messages.length,boundLabels:messages.length,dashed:messages.filter(m=>m.dashed).length,blocks:data.blocks.length,foreignLifelineLabelOverlap:0};
+ const summary={roleChecks,guardLeftInset:10,frames:[...new Set(frames.values())].map(f=>({x:f.x,width:f.width})),participants:data.actors.size,messages:messages.length,boundLabels:messages.length,dashed:messages.filter(m=>m.dashed).length,blocks:data.blocks.length,foreignLifelineLabelOverlap:0,participantColumnLabelOverlap:0};
  return {svg:svg.outerHTML,scene:JSON.stringify({type:'excalidraw',version:2,source:'https://excalidraw.com',elements:els,appState:{viewBackgroundColor:'#ffffff'},files:{}},null,2),summary};
 };

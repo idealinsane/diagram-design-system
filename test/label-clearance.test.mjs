@@ -104,4 +104,18 @@ for(const spacing of ['standard','compact'])test('sequence '+spacing+': reciproc
  assert.ok(Math.abs(a.x+a.width/2-b.x-b.width/2)<.51);
  const lines=elements.filter(e=>e.id.startsWith('lifeline-'));
  for(const t of [a,b])assert.ok(lines.every(l=>l.x<t.x-9||l.x>t.x+t.width+9));
+ const boxes=elements.filter(e=>e.id.startsWith('actor-'));
+ for(const t of [a,b])assert.ok(boxes.every(l=>t.x>=l.x+l.width+12-.01||t.x+t.width<=l.x-12+.01));
+});
+
+for(const spacing of ['standard','compact'])test('sequence '+spacing+': long participant columns reserve a projected-boundary label corridor',t=>{
+ const src='sequenceDiagram\nparticipant A as [서버] 사용자 인증 및 접근 권한 관리 서비스\nparticipant B as 저장소\nA->>B: 저장 요청 및 결과 검증\nB-->>A: 완료';
+ const cfg={spacing,messages:[{from:'A',to:'B',text:'저장 요청 및 결과 검증',role:'request'},{from:'B',to:'A',text:'완료',role:'response'}]};
+ const {elements}=render(t,'sequence',src,cfg);
+ const [a,b]=['A','B'].map(id=>elements.find(e=>e.id==='actor-'+id));
+ assert.ok(a.width>144);assert.equal(a.width,b.width);
+ for(const text of ['저장 요청 및 결과 검증','완료']){
+  const l=elements.find(e=>e.type==='text'&&e.text===text);
+  assert.ok(l.x>=a.x+a.width+12-.01&&l.x+l.width<=b.x-12+.01,JSON.stringify({text,labelX:l.x,width:l.width,left:a.x+a.width,right:b.x}));
+ }
 });

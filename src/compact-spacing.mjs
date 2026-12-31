@@ -22,7 +22,7 @@ export function columnCenters(cols,widthOf,edges,measure,{baseGap=40,labelPad=56
  for(let i=1;i<ranks.length;i++)centers.set(ranks[i],centers.get(ranks[i-1])+gaps[i-1]);
  return new Map([...cols].map(([id,r])=>[id,centers.get(r)]));
 }
-export function sequenceCenters(order,messages,measure,{base=168,labelPad=64,origin=144,spans=[],fontSize=17}={}){
+export function sequenceCenters(order,messages,measure,{base=168,labelPad=64,origin=144,spans=[],fontSize=17,participantWidth=0,participantPad=12}={}){
  const index=new Map(order.map((id,i)=>[id,i])),gaps=Array(order.length-1).fill(base);
  const pairSlots=new Map();
  const slot=(from,to)=>{
@@ -35,7 +35,7 @@ export function sequenceCenters(order,messages,measure,{base=168,labelPad=64,ori
  };
  for(const m of messages){
   const width=Math.ceil(measure(m.text));if(!Number.isFinite(width)||width<0)throw Error('Invalid label width');
-  const j=slot(m.from,m.to);gaps[j]=Math.max(gaps[j],width+labelPad,labelRunGap(width)+6);
+  const j=slot(m.from,m.to);gaps[j]=Math.max(gaps[j],width+labelPad,labelRunGap(width)+6,participantWidth+width+2*participantPad);
   // Whole-message native width, including for messages that cross lifelines.
   const lo=Math.min(index.get(m.from),index.get(m.to)),hi=Math.max(index.get(m.from),index.get(m.to));
   const need=horizontalLabelGap(width,fontSize)+6,current=gaps.slice(lo,hi).reduce((a,b)=>a+b,0);
