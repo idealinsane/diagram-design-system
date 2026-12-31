@@ -188,12 +188,6 @@ async function exportScene(elements, view, background) {
       vb.x === 0 && vb.y === 0 && vb.width === view.width && vb.height === view.height,
       'Layer viewBox mismatch'
     );
-  // A horizontal/vertical link has a zero-size bounding box. Bind label masks
-  // to the viewport and size the text backing only while attached to the DOM.
-  for (const mask of svg.querySelectorAll('mask[id^="mask-link-"]')) {
-    mask.setAttribute('maskUnits', 'userSpaceOnUse');
-    for (const k of ['x', 'y', 'width', 'height']) mask.setAttribute(k, String(vb[k]));
-  }
   document.getElementById('diagram').replaceChildren(svg);
   const labels = elements.filter((t) => t.type === 'text' && t.containerId?.startsWith('link-'));
   check(addLabelBackings(svg, labels, 17, 1) === labels.length, 'Export link label mismatch');

@@ -129,7 +129,7 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub,spacing})
    insist(fork.split!=null&&fork.join!=null,'Branch must leave and rejoin the main path in '+g.id);
    const first=fork.lane[0],last=fork.lane.at(-1);
    for(const [m,n] of fork.pairs)alignedPairs.push([fork.top[m],fork.lane[n]]);
-   const centers=compact?columnCenters(grid.cols,id=>decisions.has(id)?DECISION_WIDTH:W,inside.map(e=>({from:e.a,to:e.b,label:e.label})),measureLabel,{baseGap:52}):null;
+   const centers=columnCenters(grid.cols,id=>decisions.has(id)?DECISION_WIDTH:W,inside.map(e=>({from:e.a,to:e.b,label:e.label})),measureLabel,{baseGap:compact?52:0,minPitch:compact?0:S,fontSize:16});
    const nested=sub[g.id].some(x=>typeof x!=='string');
    const positions=new Map(g.nodes.map(n=>[n,[92+(centers?centers.get(n):grid.cols.get(n)*S),main.includes(n)?0:compact&&!nested?155:185]]));
    const seen=new Set(),root={id:g.id,title:`0${i+1}  ${g.name}`,items:sub[g.id]};

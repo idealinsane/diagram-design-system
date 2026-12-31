@@ -106,12 +106,7 @@ export const renderFlow=async(source,config)=>{
   const matches=initial.edges.filter(e=>e.from+'->'+e.to===edge);
   if(matches.length!==1||!matches[0].label||!['blue','red'].includes(col))fail('문구가 있고 정확히 하나인 화살표에만 강조색을 지정할 수 있습니다: '+edge);
  }
- const measureLabel=value=>{
-  const w=convert([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].width;
-  // The native arrow label reserves only part of the path width. Allow
-  // long text extra horizontal space so a two-port split need not wrap it.
-  return w>80?Math.ceil(w*1.45):w;
- };
+ const measureLabel=value=>convert([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].width;
  const graph=relayout(input,{...settings,spacing:compact?'compact':'standard',geometryOnly:compact,measureLabel,emphasis:{nodes:{},edges:{},...config.emphasis},nodeDisplay:display});
  const prepared=compact?preferredFlow(graph,config):null;
  const scene=prepared?.scene??convert(graph.els,{regenerateIds:false});

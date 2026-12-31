@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 절차의 주 경로와 대안 | [flow](modes/flow.md) | [F1](features/nodes.md) · [F2](features/branches.md) · [F3](features/labels.md) · [F8](features/emphasis.md) |
 | 단계와 하위 그룹 안의 경로 | [hierarchy](modes/hierarchy.md) | [F1](features/nodes.md) · [F2](features/branches.md) · [F3](features/labels.md) |
-| 누가 누구에게 어떤 순서로 메시지를 보내는가 | [sequence](modes/sequence.md) | [F4](features/participants.md) |
+| 누가 누구에게 어떤 순서로 메시지를 보내는가 | [sequence](modes/sequence.md) | [F3](features/labels.md) · [F4](features/participants.md) |
 | 주체·자산·경계와 실제 연결, 그 위의 사건 | [topology](modes/topology.md) | [F1](features/nodes.md) · [F3](features/labels.md) · [F4](features/participants.md) · [F8](features/emphasis.md) |
 | 어느 필드가 어떤 객체를 가리키는가 | [structure](modes/structure.md) | [F5](features/fields.md) · [F6](features/cells.md) |
 | 구간의 길이와 동시 실행 | [timeline](modes/timeline.md) | [F6](features/cells.md) · [F7](features/scale.md) · [F8](features/emphasis.md) |

@@ -1,6 +1,7 @@
 import {isDiamond,shapePort,diamondInteriorHit,validateDecisionBranches,DECISION_WIDTH,DECISION_HEIGHT} from './decision-shape.mjs';
 import {tidy, optimizeRoutes, relation, arrivalPriority} from './route-candidates.mjs';
 import {checkCenteredPorts,portOn} from './port-centers.mjs';
+import {horizontalLabelGap,labelRunGap} from './label-clearance.mjs';
 
 const fail = message => { throw Error(message); };
 const require = (condition, message) => { if (!condition) fail(message); };
@@ -15,16 +16,16 @@ const grid = value => Array.isArray(value) && value.length===2 && value.every(v=
 
 // For compact diagrams, retain the author's logical ranks and center
 // alignment, but derive spacing from shape dimensions and actual text width.
-// The standard grid remains unchanged for existing inputs.
+// Standard spacing retains the existing grid as a minimum.
 const defaultLabelWidth=s=>Math.ceil([...s].reduce((w,c)=>w+(/[\u2e80-\uffff]/u.test(c)?14:c===' '?4:8),0));
 const BASE_GAP=32;
-function arrangeCompact(nodes,edges,rawGroups,direction,measureLabel){
+function arrangeCompact(nodes,edges,rawGroups,direction,measureLabel,measureLabelHeight,standard=false){
  const ns=[...nodes.values()], groups=(Array.isArray(rawGroups)?rawGroups:[])
   .filter(g=>object(g)&&Array.isArray(g.nodes)&&g.nodes.length&&g.nodes.every(id=>nodes.has(id)))
   .map(g=>({members:new Set(g.nodes),minRow:Math.min(...g.nodes.map(id=>nodes.get(id).row)),maxRow:Math.max(...g.nodes.map(id=>nodes.get(id).row))}));
  const membership=n=>groups.filter(g=>g.members.has(n.id));
  const distinctMargins=(a,b)=>18*(membership(a).filter(g=>!g.members.has(b.id)).length+membership(b).filter(g=>!g.members.has(a.id)).length);
- const pitches=Array(16).fill(200);
+ const pitches=Array(16).fill(standard?X:200);
  // Grow only the grid intervals crossed by a constraint. Interpolation
  // keeps a half-column exactly centered even if other columns are wider.
  const span=(a,b)=>pitches.map((_,i)=>Math.max(0,Math.min(Math.max(a,b),i+1)-Math.max(Math.min(a,b),i)));
@@ -56,9 +57,9 @@ function arrangeCompact(nodes,edges,rawGroups,direction,measureLabel){
    continue;
   }
   if(a.row===b.row||direction==='LR')
-   ensure(a.col,b.col,a.width/2+b.width/2+Math.max(BASE_GAP,label?label+30:BASE_GAP)+distinctMargins(a,b));
+   ensure(a.col,b.col,a.width/2+b.width/2+Math.max(Math.max(BASE_GAP,label?label+30:BASE_GAP)+distinctMargins(a,b),label?horizontalLabelGap(label,14,e.directed):BASE_GAP));
   else if(label)
-   ensure(a.col,b.col,label+48);
+   ensure(a.col,b.col,Math.max(label+48,horizontalLabelGap(label,14,e.directed)));
  }
  const ranks=[...new Set(ns.map(n=>n.row))].sort((a,b)=>a-b), centers=new Map();
  const rowNodes=r=>ns.filter(n=>n.row===r);
@@ -76,14 +77,22 @@ function arrangeCompact(nodes,edges,rawGroups,direction,measureLabel){
   // Reserve actual group title/bottom padding at the rank boundary.
   const groupGap=groupedMargin(before,false)+groupedMargin(after,true);
   gap+=groupGap+Math.max(0,after-before-1)*BASE_GAP;
-  centers.set(after,centers.get(before)+dimension(before)+dimension(after)+gap);
+  for(const e of crossing)if(e.label&&nodes.get(e.from).col===nodes.get(e.to).col)gap=Math.max(gap,labelRunGap(measureLabelHeight(e.label),e.directed));
+  centers.set(after,centers.get(before)+Math.max(standard?(after-before)*Y:0,dimension(before)+dimension(after)+gap));
  }
  for(const n of ns){
   n.x=48+W/2+xAt(n.col)-n.width/2;
   n.y=centers.get(n.row)-n.height/2;
  }
 }
-export function parseFree(source, config,{measureLabel=defaultLabelWidth}={}) {
+function checkNodeClearance(nodes){
+ const laid=[...nodes.values()];
+ for(const [i,a] of laid.entries())for(const b of laid.slice(i+1)){
+  const padded={x:a.x-6,y:a.y-6,width:a.width+12,height:a.height+12};
+  require(!intersects(padded,b),'Grid placements leave insufficient node clearance: '+a.id+' / '+b.id);
+ }
+}
+export function parseFree(source, config,{measureLabel=defaultLabelWidth,measureLabelHeight=()=>19,fitsStackLine=s=>defaultLabelWidth(s)<=W-12}={}) {
  require(only(config,['positions','groups','dashed','emphasis','title','spacing']), 'Unknown free setting');
  require(config.spacing===undefined||['standard','compact'].includes(config.spacing),'Invalid spacing mode');
  const lines=source.split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith('%%'));
@@ -109,22 +118,54 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth}={}) {
  require(edges.every(e=>nodes.has(e.from)&&nodes.has(e.to)&&e.from!==e.to),'Missing endpoint or unsupported self-link');
  validateDecisionBranches([...nodes.values()].filter(isDiamond).map(n=>n.id),edges);
  require(object(config.positions)&&Object.keys(config.positions).length===nodes.size&&Object.keys(config.positions).every(id=>nodes.has(id)&&grid(config.positions[id])),'Specify one [column,row] position for every declared node (0–16, whole or half steps)');
+ const groups=config.groups??[];
+ require(Array.isArray(groups)&&groups.length<=20,'Invalid groups');
+ const gs=groups.map(g=>{
+  require(only(g,['id','title','nodes','layout'])&&typeof g.id==='string'&&idPattern.test(g.id)&&clean(g.title)&&Array.isArray(g.nodes)&&g.nodes.length>=2&&new Set(g.nodes).size===g.nodes.length&&g.nodes.every(id=>nodes.has(id)),'Invalid group');
+  require(g.layout===undefined||g.layout==='stack','Unknown group layout: '+g.id);
+  return {...g,members:new Set(g.nodes)};
+ });
+ require(new Set(gs.map(g=>g.id)).size===gs.length,'Repeated group ID');
+ const subset=(a,b)=>[...a.members].every(id=>b.members.has(id));
+ for(const a of gs)for(const b of gs)if(a!==b){
+  require(!(subset(a,b)&&subset(b,a)),'Groups must not duplicate the same members');
+  require(![...a.members].some(id=>b.members.has(id))||subset(a,b)||subset(b,a),'Groups must be disjoint or nested');
+ }
+ const stackHeight=new Map();
+ const stacks=gs.filter(g=>g.layout==='stack');
+ for(const g of stacks){
+  require(g.nodes.every(id=>!isDiamond(nodes.get(id)))&&new Set(g.nodes.map(id=>config.positions[id][0])).size===1,'Stack must contain rectangles sharing one column: '+g.id);
+  require(gs.every(h=>h===g||!subset(h,g)),'Stack must be a leaf group: '+g.id);
+  const height=g.nodes.every(id=>fitsStackLine(nodes.get(id).label))?45:65;
+  for(const id of g.nodes)stackHeight.set(id,height);
+ }
  const used=new Set();
  for(const n of nodes.values()){
   const [c,r]=config.positions[n.id],k=c+','+r;
   require(!used.has(k),'Repeated grid cell: '+k);used.add(k);
-  const width=isDiamond(n)?DECISION_WIDTH:W,height=isDiamond(n)?DECISION_HEIGHT:H;
+  const width=isDiamond(n)?DECISION_WIDTH:W,height=isDiamond(n)?DECISION_HEIGHT:(stackHeight.get(n.id)??H);
   Object.assign(n,{x:48+c*X+(W-width)/2,y:80+r*Y+(H-height)/2,width,height,col:c,row:r});
  }
- if(config.spacing==='compact')arrangeCompact(nodes,edges,config.groups,direction,measureLabel);
+ // Preserve standard-grid input validity before label-driven expansion.
+ if(config.spacing!=='compact')checkNodeClearance(nodes);
+ if(config.spacing==='compact'||edges.some(e=>e.label))arrangeCompact(nodes,edges,config.groups,direction,measureLabel,measureLabelHeight,config.spacing!=='compact');
+ // An explicit leaf stack is an independent vertical layout. Only
+ // align its outer frame with ungrouped rectangular peers on its anchor
+ // rank; nested groups preserve their own enclosing layout.
+ for(const g of stacks){
+  const members=g.nodes.map(id=>nodes.get(id)).sort((a,b)=>a.row-b.row);
+  const ids=g.members;
+  if(!gs.some(h=>h!==g&&subset(g,h))){
+   const peers=[...nodes.values()].filter(n=>n.row===members[0].row&&!isDiamond(n)&&!gs.some(h=>h.members.has(n.id)));
+   if(peers.length)members[0].y=Math.max(...peers.map(n=>n.y))+42;
+  }
+  const gap=Math.max(BASE_GAP,...edges.filter(e=>ids.has(e.from)&&ids.has(e.to)&&e.label).map(e=>labelRunGap(measureLabelHeight(e.label),e.directed)));
+  for(let i=1;i<members.length;i++)members[i].y=members[i-1].y+members[i-1].height+gap;
+ }
  // Half-grid steps let a decision center itself between two adjacent
  // branch columns without inserting a completely empty column. Keep the
  // actual shapes apart (including larger decisions), not merely grid cells.
- const laid=[...nodes.values()];
- for(const [i,a] of laid.entries())for(const b of laid.slice(i+1)){
-  const padded={x:a.x-6,y:a.y-6,width:a.width+12,height:a.height+12};
-  require(!intersects(padded,b),'Grid placements leave insufficient node clearance: '+a.id+' / '+b.id);
- }
+ checkNodeClearance(nodes);
  const dashed=config.dashed??[];
  require(Array.isArray(dashed)&&new Set(dashed).size===dashed.length&&dashed.every(i=>Number.isInteger(i)&&edges[i]),'Invalid dashed edge index');
  edges.forEach((e,i)=>e.dashed=dashed.includes(i));
@@ -137,18 +178,6 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth}={}) {
  require((Object.keys(ns).length+Object.keys(es).length)/(nodes.size+edges.length)<=.2,'Accent limit is 20%');
  for(const n of nodes.values())n.emphasis=ns[n.id];
  edges.forEach((e,i)=>e.emphasis=es[i]);
- const groups=config.groups??[];
- require(Array.isArray(groups)&&groups.length<=20,'Invalid groups');
- const gs=groups.map(g=>{
-  require(only(g,['id','title','nodes'])&&typeof g.id==='string'&&idPattern.test(g.id)&&clean(g.title)&&Array.isArray(g.nodes)&&g.nodes.length>=2&&new Set(g.nodes).size===g.nodes.length&&g.nodes.every(id=>nodes.has(id)),'Invalid group');
-  return {...g,members:new Set(g.nodes)};
- });
- require(new Set(gs.map(g=>g.id)).size===gs.length,'Repeated group ID');
- const subset=(a,b)=>[...a.members].every(id=>b.members.has(id));
- for(const a of gs)for(const b of gs)if(a!==b){
-  require(!(subset(a,b)&&subset(b,a)),'Groups must not duplicate the same members');
-  require(![...a.members].some(id=>b.members.has(id))||subset(a,b)||subset(b,a),'Groups must be disjoint or nested');
- }
  gs.sort((a,b)=>a.members.size-b.members.size||a.id.localeCompare(b.id,'en'));
  for(const g of gs){
   const items=[...g.members].map(id=>nodes.get(id)).concat(gs.filter(k=>k!==g&&subset(k,g)&&k.width!==undefined));

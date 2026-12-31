@@ -92,7 +92,7 @@ test('compact vertical gaps are 32 without text, wider for text and group bounda
  const gap=(g,a,b)=>g.nodes.get(b).y-(g.nodes.get(a).y+g.nodes.get(a).height);
  const unlabeled=parseFree(graph,cfg),labeled=parseFree(graph.replace('A --> B','A -->|condition| B'),cfg);
  assert.equal(gap(unlabeled,'A','B'),32);
- assert.equal(gap(labeled,'A','B'),56);assert.equal(gap(labeled,'B','C'),32);
+ assert.equal(gap(labeled,'A','B'),102);assert.equal(gap(labeled,'B','C'),32);
  const grouped=parseFree(graph,{...cfg,groups:[{id:'scope',title:'Section',nodes:['B','C']}]});
  assert.ok(gap(grouped,'A','B')>=74);assert.equal(gap(grouped,'B','C'),32);
  assert.equal(validateFreeRoutes(routesFree(grouped),grouped),0);
@@ -101,7 +101,7 @@ test('a long horizontal label expands only its affected grid interval',()=>{
  const src='flowchart LR\nA["A"]\nB["B"]\nC["C"]\nA --> B\nB -->|long label| C';
  const g=parseFree(src,{positions:{A:[0,0],B:[1,0],C:[2,0]},spacing:'compact'},{measureLabel:()=>150});
  const gap=(a,b)=>g.nodes.get(b).x-(g.nodes.get(a).x+g.nodes.get(a).width);
- assert.equal(gap('A','B'),44);assert.ok(gap('B','C')>=180);
+ assert.equal(gap('A','B'),44);assert.ok(gap('B','C')>=233);
  assert.equal(validateFreeRoutes(routesFree(g),g),0);
 });
 test('mode-specific decision vertex preference falls back only if the bottom route is blocked',()=>{
@@ -232,4 +232,14 @@ test('TB true return always enters below, including when the preferred source si
  assert.equal(validateFreeRoutes([r],g,blocks),0);
  const bottom={id:'bottom',x:b.x+b.width/2-20,y:b.y+b.height+3,width:40,height:26};
  assert.throws(()=>routesFree(g,[bottom]),/No valid route assignment/);
+});
+test('stack is explicit, rectangular, one-column and a leaf group',()=>{
+ const src='flowchart TB\nA["A"]\nB["B"]\nC["C"]\nA --> B\nB --> C';
+ const config={positions:{A:[0,0],B:[0,1],C:[0,2]},spacing:'compact'};
+ const g={id:'g',title:'Group',nodes:['A','B']};
+ assert.equal(parseFree(src,{...config,groups:[g]}).nodes.get('A').height,83);
+ assert.equal(parseFree(src,{...config,groups:[{...g,layout:'stack'}]}).nodes.get('A').height,45);
+ assert.throws(()=>parseFree(src,{...config,groups:[{...g,layout:'bad'}]}),/Unknown group layout/);
+ assert.throws(()=>parseFree(src,{...config,positions:{...config.positions,B:[1,1]},groups:[{...g,layout:'stack'}]}),/Stack must contain rectangles/);
+ assert.throws(()=>parseFree(src,{...config,groups:[{...g,nodes:['A','B','C'],layout:'stack'},{...g,id:'inner'}]}),/Stack must be a leaf group/);
 });

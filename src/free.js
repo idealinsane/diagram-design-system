@@ -13,7 +13,13 @@ const style={roughness:0,fillStyle:'solid',strokeColor:ink,strokeWidth:1.6,backg
 export async function renderFree(source,config){
  await document.fonts.ready;
  const measureLabel=value=>Math.ceil(convert([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].width);
- const graph=parseFree(source,config,{measureLabel}),{nodes,edges,groups,title}=graph;
+ const measureLabelHeight=value=>Math.ceil(convert([{type:'text',id:'measure-edge-height',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].height);
+ const fitsStackLine=value=>{
+  const es=convert([{type:'rectangle',id:'stack-probe',x:0,y:0,width:156,height:45,label:{text:value,fontSize:18,fontFamily:6}}],{regenerateIds:false});
+  const t=es.find(e=>e.type==='text'),b=es.find(e=>e.id==='stack-probe');
+  return t?.text===value&&b?.height===45&&t.width<=144&&t.height<=33;
+ };
+ const graph=parseFree(source,config,{measureLabel,measureLabelHeight,fitsStackLine}),{nodes,edges,groups,title}=graph;
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);
  const skeleton=[],obstacles=[],texts=new Map();
  const measure=(value,size=17)=>convert([{type:'text',id:'width-probe',x:0,y:0,text:value,fontSize:size,fontFamily:6}],{regenerateIds:false})[0];
