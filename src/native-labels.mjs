@@ -232,14 +232,11 @@ export function placeBound(elements,{preferHorizontal=false,preferStraight=false
 // Measure the bundled font used by layout and export; never stretch text.
 // The SVG must already be attached so getBBox() uses real browser metrics.
 export function addLabelBackings(svg, labels, fontSize, padY=0){
- // Straight undirected lines have zero-height/width object bounding boxes;
- // SVG's default maskUnits clips the entire line. Use its actual viewport.
- const masks=new Set(labels.map(l=>'mask-'+l.containerId));
- const vb=svg.viewBox.baseVal;
- for(const mask of svg.querySelectorAll('mask'))if(masks.has(mask.id)){
-  mask.setAttribute('maskUnits','userSpaceOnUse');
-  for(const k of ['x','y','width','height'])mask.setAttribute(k,String(vb[k]));
- }
+ // Excalidraw masks arrow strokes around bound labels. The opaque plates added
+ // below already hide those strokes, and redundant masks can flicker or vanish
+ // in some SVG/PDF viewers during repaints. Keep the SVG mask-free.
+ for(const mask of [...svg.querySelectorAll('mask')])mask.remove();
+ for(const el of [...svg.querySelectorAll('[mask]')])el.removeAttribute('mask');
  const names=new Set(labels.map(l=>l.text));
  let count=0;
  for(const text of svg.querySelectorAll('text')){
