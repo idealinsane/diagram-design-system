@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {sequenceLayout} from '../src/sequence-layout.mjs';
+import {parseSequence} from '../src/sequence.js';
 
 const actors=new Map([['W','[서비스] API'],['C','[고객사] 앱'],['J','[서비스] 큐'],['L','[고객사] 웹']]);
 const messages=[{from:'C',to:'W',role:'request',text:'hello'}];
@@ -55,4 +56,15 @@ test('reject empty groups, omissions, duplicates, unknown IDs and invalid messag
   assert.throws(()=>sequenceLayout(actors,{messages,participant_groups:groups}),/participant_groups/);
  }
  for(const cfg of [null,{},'text',{messages:{}}])assert.throws(()=>sequenceLayout(actors,cfg),/메시지 배열/);
+});
+
+test('sequence parser accepts repeated else only inside a non-nested alt',()=>{
+ const header='sequenceDiagram\nparticipant A as A\nparticipant B as B\n';
+ const body='alt First\nA->>B: one\nelse Second\nA->>B: two\nelse Third\nA->>B: three\nend';
+ const {events,blocks}=parseSequence(header+body);
+ assert.deepEqual(events.map(e=>e.type),['alt','msg','else','msg','else','msg','end']);
+ assert.deepEqual(blocks,[{start:0,branches:2,end:6}]);
+ assert.throws(()=>parseSequence(header+'else Outside\nA->>B: one'),/else 위치/);
+ assert.throws(()=>parseSequence(header+'alt Outer\nalt Inner\nA->>B: one\nend\nend'),/중첩 alt/);
+ assert.throws(()=>parseSequence(header+body.replace(/\nend$/,'')),/end로 닫히지/);
 });

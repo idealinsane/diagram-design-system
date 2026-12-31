@@ -121,3 +121,25 @@ for(const spacing of ['compact','standard']){
   assert.match(readFileSync(p('valid.svg'),'utf8'),/Check-in/);
  });
 }
+
+test('hierarchy: overview titles share a measured height and nested headings fit without splitting words',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-hierarchy-heading-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const p=n=>join(dir,n);
+ const graph='flowchart LR\nA["신청"]\nQ{"자격 충족?"}\nB["자동 승인"]\nC["수동 심사"]\nD["결과 통지"]\nE["결제 요청"]\nT{"카드 선택?"}\nF["카드 결제"]\nG["계좌 결제"]\nH["완료"]\nA --> Q\nQ -->|예| B\nQ -->|아니오| C\nB --> D\nC --> D\nD --> E\nE --> T\nT -->|예| F\nT -->|아니오| G\nF --> H\nG --> H';
+ const title='자격 검증 결과에 따른 승인 처리',phaseTitle='지원 자격 검증 및 신청 결과 통지';
+ const cfg={spacing:'compact',phases:[{id:'p',name:phaseTitle,nodes:['A','Q','B','C','D']},{id:'p2',name:'결제',nodes:['E','T','F','G','H']}],
+  main_path:['A','Q','B','D','E','T','F','H'],hierarchy:{p:['A','Q',{id:'approval',title,items:['B','C']},'D'],p2:['E','T','F','G','H']}};
+ writeFileSync(p('source.mmd'),graph);writeFileSync(p('config.json'),JSON.stringify(cfg));
+ execFileSync(process.execPath,[cli,'hierarchy',p('source.mmd'),p('config.json'),p('valid.excalidraw'),'--svg',p('valid.svg')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('valid.excalidraw'),'utf8')),by=new Map(elements.map(e=>[e.id,e]));
+ const a=by.get('overview-p'),b=by.get('overview-p2'),edge=by.get('overview-arrow-1');
+ assert.equal(a.width,b.width);assert.equal(a.height,b.height);assert.ok(a.height>55);
+ assert.equal(edge.y,a.y+a.height/2);assert.equal(edge.y,b.y+b.height/2);
+ const label=elements.find(e=>e.containerId===a.id);
+ assert.equal(label.text.replace('\n',' '),'01  '+phaseTitle);assert.equal(label.text.split('\n').length,2);
+ const group=by.get('group-approval'),heading=by.get('title-approval');
+ assert.equal(heading.text.replace('\n',' '),title);assert.equal(heading.text.split('\n').length,2);
+ assert.ok(heading.x>=group.x+7&&heading.x+heading.width<=group.x+group.width-7);
+ assert.ok(heading.y+heading.height<by.get('B').y);
+ const inside=elements.filter(e=>e.type==='arrow'&&e.startBinding&&e.endBinding);
+ assert.deepEqual(inside.map(e=>[e.startBinding.elementId,e.endBinding.elementId]),[['A','Q'],['Q','B'],['Q','C'],['B','D'],['C','D'],['E','T'],['T','F'],['T','G'],['F','H'],['G','H']]);
+});

@@ -4,7 +4,7 @@
 
 새 그림은 객체 설정 `{"spacing":"compact","messages":[...]}`를 사용한다. 참여자와 메시지의 의미적 순서를 정하면 라벨 배치와 통로 폭은 변환기가 계산한다.
 
-`sequenceDiagram`의 참여자를 메시지 전에 `participant ID as 별칭`으로 선언한다. 예: `participant A as 요청자`. 서로 다른 참여자 사이의 `->>`와 `-->>`, 중첩되지 않은 `alt/else/end`를 사용한다. 설정은 메시지 순서대로 `{from,to,text,role}`을 적은 배열이다. `request`·`handoff`는 실선, `response`·`notice`는 점선이다. 송신자와 수신자는 선 모양과 별개다.
+`sequenceDiagram`의 참여자를 메시지 전에 `participant ID as 별칭`으로 선언한다. 예: `participant A as 요청자`. 서로 다른 참여자 사이의 `->>`와 `-->>`, 중첩되지 않은 `alt/else/end`를 사용한다. 실제 결과가 세 가지 이상이면 같은 `alt` 안에 `else`를 여러 번 사용한다. 설정은 메시지 순서대로 `{from,to,text,role}`을 적은 배열이다. `request`·`handoff`는 실선, `response`·`notice`는 점선이다. 송신자와 수신자는 선 모양과 별개다.
 
 참여자 이름은 짧게 쓰고 어절 단위 두 줄을 넘기지 않는다.
 
