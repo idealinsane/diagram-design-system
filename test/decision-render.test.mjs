@@ -143,3 +143,21 @@ test('hierarchy: overview titles share a measured height and nested headings fit
  const inside=elements.filter(e=>e.type==='arrow'&&e.startBinding&&e.endBinding);
  assert.deepEqual(inside.map(e=>[e.startBinding.elementId,e.endBinding.elementId]),[['A','Q'],['Q','B'],['Q','C'],['B','D'],['C','D'],['E','T'],['T','F'],['T','G'],['F','H'],['G','H']]);
 });
+
+test('hierarchy documentation example renders multiple phases and a real nested group',t=>{
+ const doc=readFileSync(new URL('../references/modes/hierarchy.md',import.meta.url),'utf8');
+ const source=doc.match(/```text\n([\s\S]*?)\n```/)[1];
+ const config=JSON.parse(doc.match(/```json\n([\s\S]*?)\n```/)[1]);
+ const dir=mkdtempSync(join(tmpdir(),'dds-hierarchy-doc-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const p=n=>join(dir,n);
+ writeFileSync(p('source.mmd'),source);writeFileSync(p('config.json'),JSON.stringify(config));
+ execFileSync(process.execPath,[cli,'hierarchy',p('source.mmd'),p('config.json'),p('valid.excalidraw'),'--svg',p('valid.svg')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('valid.excalidraw'),'utf8')),by=new Map(elements.map(e=>[e.id,e]));
+ assert.ok(config.phases.length>=2);
+ for(const phase of config.phases)assert.ok(by.has('overview-'+phase.id)&&by.has('group-'+phase.id));
+ const nested=config.phases.flatMap(phase=>config.hierarchy[phase.id].filter(item=>typeof item==='object').map(item=>({phase,item})));
+ assert.ok(nested.length>=1);
+ for(const {phase,item} of nested){
+  const child=by.get('group-'+item.id),parent=by.get('group-'+phase.id);
+  assert.ok(child.x>=parent.x&&child.x+child.width<=parent.x+parent.width&&child.y>parent.y&&child.y+child.height<=parent.y+parent.height);
+ }
+});
