@@ -106,7 +106,7 @@ export function relayout(source, options = {}) {
    }catch{return false;}
   });
   if(!paths.length)throw Error('No legal diamond endpoint route: '+e.from+' → '+e.to);
-  plans.push({...e,id:"edge-"+i,i,c,x,u,fm,tm,initial:paths[0],candidates:paths});
+  plans.push({...e,id:"edge-"+i,i,c,x,u,fm,tm,routeDirection:"LR",initial:paths[0],candidates:paths});
  }
  const obstacles=els.filter(e=>nodes.has(e.id));
  const routed=optimizeRoutes(centerSinglePorts(plans,obstacles),obstacles);

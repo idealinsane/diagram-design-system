@@ -1,5 +1,5 @@
 import {isDiamond,shapePort,diamondInteriorHit,validateDecisionBranches,DECISION_WIDTH,DECISION_HEIGHT} from './decision-shape.mjs';
-import {tidy, optimizeRoutes, relation} from './route-candidates.mjs';
+import {tidy, optimizeRoutes, relation, arrivalPriority} from './route-candidates.mjs';
 import {checkCenteredPorts,portOn} from './port-centers.mjs';
 
 const fail = message => { throw Error(message); };
@@ -190,11 +190,8 @@ function endpoint(n,side,delta){return shapePort(n,side,delta);}
 function tipPriority(g,e,side){
  if(e.directed===false)return 0;
  const a=g.nodes.get(e.from),b=g.nodes.get(e.to),dx=b.col-a.col,dy=b.row-a.row;
- const [vx,vy]=vectors[side],tb=g.direction==='TB';
- // In TB a real return must visibly enter the target from below.
- if(tb&&dy<0&&side!=='bottom')return 2;
- if((tb?dy*vy:dx*vx)>0)return 2;
- return dx*vx+dy*vy>0?1:0;
+ const [vx,vy]=vectors[side];
+ return arrivalPriority([dx,dy],[-vx,-vy],g.direction,{requireTBReturn:true});
 }
 // Base geometric candidates; the semantic direction remains unchanged.
 function sideOptions(a,b,direction){

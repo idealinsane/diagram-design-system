@@ -3,7 +3,7 @@ import {isDiamond,diamondLabelFits,diamondInteriorHit,projectDiamondEnds,validat
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as cvt,exportToSvg} from '@excalidraw/excalidraw';
 import {placeBound,LabelPlacementError,addLabelBackings} from './native-labels.mjs';
-import {relation} from './route-candidates.mjs';
+import {relation,routePreference} from './route-candidates.mjs';
 import {checkCenteredPorts,portOn} from './port-centers.mjs';
 import {branchColumns} from './branch-columns.mjs';
 const I='#1e1e1e', W=156,H=83,S=300, pool=[], headings=[];
@@ -178,6 +178,7 @@ export const renderHierarchy=async(src,{phases,main_path,hierarchy:sub,spacing})
  for(const e of expected){
    const a=by.get(e.id);insist(a.startBinding?.elementId===e.a&&a.endBinding?.elementId===e.b&&!a.startArrowhead&&a.endArrowhead==='arrow','Binding or direction '+e.id);
    const p=points(a);
+   insist(routePreference(p,by.get(e.a),by.get(e.b),'LR').arrival!==2,'Arrowhead opposes phase progress: '+e.id);
    for(const [id,point,adj] of [[e.a,p[0],p[1]],[e.b,p.at(-1),p.at(-2)]]){
     const b=by.get(id);
     if(isDiamond(b)){portOn(point,b,.51,adj);insist(!diamondInteriorHit(p,b,.51),'Route passes through decision '+id);}

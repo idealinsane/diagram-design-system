@@ -74,7 +74,7 @@ function planLinks({nodes,links}){
   const {start:[x,y],end:[u,v]}=l,sign=Math.sign(u-x);
   const bend=nodes.get(l.from).row===0?x+sign*37:u-sign*37;
   const candidates=y===v?[[l.start,l.end]]:[bend,mid(x,u),x+sign*28,u-sign*28].map(t=>[l.start,[t,y],[t,v],l.end]);
-  return {...l,candidates,initial:candidates[0]};
+  return {...l,routeDirection:"LR",candidates,initial:candidates[0]};
  });
  return optimizeRoutes(plans,boxes);
 }
