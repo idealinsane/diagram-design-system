@@ -2,7 +2,7 @@ import {diamondLabelFits} from './decision-shape.mjs';
 import mermaid from 'mermaid';
 import {convertToExcalidrawElements as convert,exportToSvg} from '@excalidraw/excalidraw';
 import {parseFree,routesFree,validateFreeRoutes,routeHits,snapNativeEndpoints} from './free-plan.mjs';
-import {placeBound,addLabelBackings} from './native-labels.mjs';
+import {placeBound,prepareLabelMasks} from './native-labels.mjs';
 const ink='#1e1e1e', colors={red:'#c92a2a',blue:'#1864ab'};
 const require=(v,m)=>{if(!v)throw Error(m);};
 const hit=(a,b)=>a.x<b.x+b.width&&b.x<a.x+a.width&&a.y<b.y+b.height&&b.y<a.y+a.height;
@@ -116,6 +116,6 @@ export async function renderFree(source,config){
  const {scene,native,crossings}=prepared.get(routes);
  const svg=await exportToSvg({elements:scene,files:{},appState:{viewBackgroundColor:'#ffffff',exportBackground:true},exportPadding:18,skipInliningFonts:true});
  document.getElementById('c').replaceChildren(svg);
- require(addLabelBackings(svg,native,14)===native.length,'Lost label background');
+ require(prepareLabelMasks(svg,native,14)===native.length,'Lost label mask');
  return {svg:svg.outerHTML,scene:JSON.stringify({type:'excalidraw',version:2,source:'https://excalidraw.com',elements:scene,appState:{viewBackgroundColor:'#ffffff'},files:{}},null,2),report:{nodes:nodes.size,edges:edges.length,crossings,direction:graph.direction,sideExceptions:routes.filter(r=>r.sideChoice!==0).map(r=>r.id)}};
 }

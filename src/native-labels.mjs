@@ -231,23 +231,20 @@ export function placeBound(elements,{preferHorizontal=false,preferStraight=false
 
 // Measure the bundled font used by layout and export; never stretch text.
 // The SVG must already be attached so getBBox() uses real browser metrics.
-export function addLabelBackings(svg, labels, fontSize, padY=0){
- // Excalidraw masks arrow strokes around bound labels. The opaque plates added
- // below already hide those strokes, and redundant masks can flicker or vanish
- // in some SVG/PDF viewers during repaints. Keep the SVG mask-free.
- for(const mask of [...svg.querySelectorAll('mask')])mask.remove();
- for(const el of [...svg.querySelectorAll('[mask]')])el.removeAttribute('mask');
+export function prepareLabelMasks(svg, labels, fontSize){
+ // Keep Excalidraw's native arrow-label masks. Straight undirected lines have
+ // zero-height/width object bounding boxes, so use the SVG viewport as mask bounds.
+ const masks=new Set(labels.map(l=>'mask-'+l.containerId));
+ const vb=svg.viewBox.baseVal;
+ for(const mask of svg.querySelectorAll('mask'))if(masks.has(mask.id)){
+  mask.setAttribute('maskUnits','userSpaceOnUse');
+  for(const k of ['x','y','width','height'])mask.setAttribute(k,String(vb[k]));
+ }
  const names=new Set(labels.map(l=>l.text));
  let count=0;
  for(const text of svg.querySelectorAll('text')){
   if(parseFloat(text.getAttribute('font-size'))!==fontSize||!names.has(text.textContent))continue;
-  const b=text.getBBox();
-  let right=b.x+b.width;
-
-  const plate=document.createElementNS('http://www.w3.org/2000/svg','rect');
-  const attrs={x:b.x-2,y:b.y-padY,width:right-b.x+4,height:b.height+2*padY,fill:'#fff'};
-  for(const [k,v] of Object.entries(attrs))plate.setAttribute(k,v);
-  text.before(plate);count++;
+  count++;
  }
  return count;
 }

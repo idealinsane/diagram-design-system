@@ -50,7 +50,6 @@ function svgLeft(svg,text){
  const end=svg.indexOf('>'+text+'</text>');
  assert.ok(end>=0,text);
  const group=svg.slice(svg.lastIndexOf('<g ',end),end);
- assert.match(group,/<rect [^>]*fill="#fff"/);
  assert.match(group,/<text [^>]*text-anchor="start"/);
  const tx=Number(group.match(/translate\(([-.\d]+)/)[1]);
  const x=Number(group.match(/<text [^>]*\bx="([-.\d]+)"/)[1]);
