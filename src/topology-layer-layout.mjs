@@ -51,11 +51,18 @@ export function getAssets(elements) {
   const names = new Map(
     elements.filter((t) => t.type === 'text' && t.id.startsWith('name-')).map((t) => [t.id.slice(5), t.text])
   );
+  const bound = new Map(
+    elements.filter((t) => t.type === 'text' && t.containerId).map((t) => [t.containerId, t.text])
+  );
   return elements
-    .filter((e) => e.type === 'rectangle' && e.groupIds?.includes('node-' + e.id) && names.has(e.id))
+    .filter(
+      (e) =>
+        e.type === 'rectangle' &&
+        ((e.groupIds?.includes('node-' + e.id) && names.has(e.id)) || bound.has(e.id))
+    )
     .map((e) => ({
       id: e.id,
-      label: names.get(e.id),
+      label: names.get(e.id) ?? bound.get(e.id),
       x: e.x,
       y: e.y,
       width: e.width,
@@ -199,6 +206,7 @@ function makeObstacles(elements, assets) {
     lines = [];
   const inside = new Set(assets.map((n) => 'node-' + n.id));
   for (const e of elements) {
+    if (e.id.startsWith('free-group-')) continue;
     const owner = e.groupIds?.find((g) => inside.has(g));
     if (owner && e.type !== 'text' && owner !== 'node-' + e.id) continue;
     if (e.points) for (const [p, q] of segments(abs(e))) lines.push({ id: e.id, rect: sides(p, q, 2) });
@@ -211,7 +219,7 @@ function makeObstacles(elements, assets) {
 // network caption over the anchor) can use side channels in the empty gutters.
 const band = (pts, pad = 2.5) => segments(pts).map(([a, b]) => sides(a, b, pad));
 const intersects = (a, b) => a.some((x) => b.some((y) => overlap(x, y)));
-function route(slots, obs, baseTop) {
+function route(slots, obs, baseTop, ignoreLines = false) {
   const options = new Map(),
     tracks = Math.max(3, slots.length + 1);
   for (const t of slots) {
@@ -221,7 +229,7 @@ function route(slots, obs, baseTop) {
       rects = obs.boxes.filter((b) => b.id !== t.anchor).map((b) => b.rect);
     const rules = obs.lines.filter((l) => l.id.startsWith('line-'));
     const endY = py - 15,
-      lower = obs.lines.filter((l) => !l.id.startsWith('line-')).map((x) => x.rect),
+      lower = ignoreLines ? [] : obs.lines.filter((l) => !l.id.startsWith('line-')).map((x) => x.rect),
       avoid = rects.concat(lower);
     // Decorative zone dividers may be crossed perpendicularly, never followed.
     const clear = (path) =>
@@ -340,7 +348,7 @@ function rail(slots, order, y) {
   }
   return { badges, arrows };
 }
-export function createLayout(scene, spec, measure) {
+export function createLayout(scene, spec, measure, options = {}) {
   const assets = getAssets(scene.elements);
   validateSpec(spec, assets);
   const sourceBounds = union(scene.elements.map(bounds)),
@@ -385,7 +393,7 @@ export function createLayout(scene, spec, measure) {
     t.x = xs[i];
     t.guideY = Math.floor(top) - 17 - (Math.max(3, slots.length + 1) - 1) * theme.wireGap - 14;
   }
-  route(slots, makeObstacles(scene.elements, assets), Math.floor(top));
+  route(slots, makeObstacles(scene.elements, assets), Math.floor(top), options.free === true);
   const guideY = Math.min(Math.floor(top) - 17, ...slots.map((t) => t.leader[1][1])) - 14;
   const headY = guideY - 11 - Math.max(...slots.map(height));
   const labels = [];

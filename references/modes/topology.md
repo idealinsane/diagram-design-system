@@ -22,3 +22,5 @@
 - `layers.emphasis`: `{"heading":"verify"}`는 해당 제목 하나만 진한 빨강(`#9d0924`)으로 표시한다. 다른 색이 필요하면 같은 객체의 `color`에 읽기 쉬운 `#RRGGBB`를 지정한다.
 
 기본 그림은 활성 레이어의 합성본이다. `layers.annotations`가 있을 때 `--svg`와 `--layers <새 폴더>`를 함께 지정하면 투명한 `topology.svg`, `annotations.svg`와 순서가 있을 때만 `order.svg`를 추가한다. `--png`를 쓰면 각 PNG도 추가된다. 레이어를 자르거나 별도 그래픽으로 대체하지 않는다. 정적 이미지에는 실시간 연결이 없으므로 바탕을 바꾸면 모두 다시 생성한다.
+
+구조 자산이 많아 `free` 모드를 써야 하면 같은 `layers` 설정과 `--layers` 출력을 `free`에서도 사용할 수 있다. 자유형 자산의 ID를 `annotations[].anchor`에 넣는다.

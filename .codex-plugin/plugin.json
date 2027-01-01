@@ -1,6 +1,6 @@
 {
   "name": "diagram-design-system",
-  "version": "1.1.8",
+  "version": "1.1.9",
   "description": "Mermaid와 JSON 설정을 편집 가능한 Excalidraw 장면과 SVG·PNG로 변환합니다. 순서도, 계층도, 시퀀스, 토폴로지, 자료구조, 타임라인, 메모리 배치, 자유형 다이어그램을 지원합니다.",
   "author": {
     "name": "idealinsane"

@@ -152,7 +152,7 @@ function primitives(scene, model, emphasis) {
 
 // Export native elements, never a hand-written replacement SVG. Only the SVG
 // gets a transparent measuring frame, so every layer has the SAME viewBox.
-async function exportScene(elements, view, background) {
+async function exportScene(elements, view, background, labelFontSize = 17, labelPad = 1) {
   const options = {
     elements: structuredClone(elements),
     files: {},
@@ -189,8 +189,9 @@ async function exportScene(elements, view, background) {
       'Layer viewBox mismatch'
     );
   document.getElementById('diagram').replaceChildren(svg);
-  const labels = elements.filter((t) => t.type === 'text' && t.containerId?.startsWith('link-'));
-  check(addLabelBackings(svg, labels, 17, 1) === labels.length, 'Export link label mismatch');
+  const arrowIds = new Set(elements.filter((e) => e.type === 'arrow').map((e) => e.id));
+  const labels = elements.filter((t) => t.type === 'text' && arrowIds.has(t.containerId));
+  check(addLabelBackings(svg, labels, labelFontSize, labelPad) === labels.length, 'Export link label mismatch');
   return svg.outerHTML;
 }
 
@@ -199,7 +200,7 @@ async function exportScene(elements, view, background) {
 function setSeeds(elements, offset) {
   for (const [i, el] of elements.entries()) el.seed = offset + i;
 }
-export async function exportTopology(elements, spec, { separate = false } = {}) {
+export async function exportTopology(elements, spec, { separate = false, labelFontSize = 17, labelPad = 1, free = false } = {}) {
   setSeeds(elements, 11000);
   const base = {
     type: 'excalidraw',
@@ -212,20 +213,20 @@ export async function exportTopology(elements, spec, { separate = false } = {}) 
   // No annotation spec: retain the ordinary standalone topology geometry.
   if (spec === undefined) {
     check(!separate, '--layers requires a topology config with layers.annotations');
-    return { scene: JSON.stringify(base, null, 2), svg: await exportScene(elements, null, true) };
+    return { scene: JSON.stringify(base, null, 2), svg: await exportScene(elements, null, true, labelFontSize, labelPad) };
   }
-  const model = createLayout(base, spec, measure);
+  const model = createLayout(base, spec, measure, { free });
   const additions = primitives(base, model, spec.emphasis);
   setSeeds(additions, 61000);
   const combined = { ...base, elements: [...elements, ...additions] };
   const layers = {};
   if (separate) {
-    layers.topology = await exportScene(elements, model.view, false);
+    layers.topology = await exportScene(elements, model.view, false, labelFontSize, labelPad);
     for (const name of ['annotations', 'order']) {
       const items = additions.filter((e) => e.customData.layer === name);
-      if (items.length) layers[name] = await exportScene(items, model.view, false);
+      if (items.length) layers[name] = await exportScene(items, model.view, false, labelFontSize, labelPad);
     }
   }
-  const svg = await exportScene(combined.elements, model.view, true);
+  const svg = await exportScene(combined.elements, model.view, true, labelFontSize, labelPad);
   return { scene: JSON.stringify(combined, null, 2), svg, layers, model };
 }

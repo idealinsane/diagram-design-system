@@ -121,7 +121,7 @@ function checkNodeClearance(nodes){
  }
 }
 export function parseFree(source, config,{measureLabel=defaultLabelWidth,measureLabelHeight=()=>19,fitsStackLine=s=>defaultLabelWidth(s)<=W-12}={}) {
- require(only(config,['positions','groups','dashed','emphasis','title','spacing']), 'Unknown free setting');
+ require(only(config,['positions','groups','dashed','emphasis','title','spacing','layers']), 'Unknown free setting');
  require(config.spacing===undefined||['standard','compact'].includes(config.spacing),'Invalid spacing mode');
  const lines=source.split(/\r?\n/).map(s=>s.trim()).filter(s=>s&&!s.startsWith('%%'));
  const heading=lines.shift()??'', direction=heading.match(/^flowchart (LR|TB)$/)?.[1];

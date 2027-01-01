@@ -29,4 +29,5 @@
 - `spacing`: 새 자유형 그림에서는 `"compact"`를 우선한다. 설정 생략 또는 `"standard"`는 호환 배치다.
 - `title`: 선택적 짧은 제목. `dashed`: 원본 연결 순서의 0부터 시작하는 인덱스 배열. 점선의 의미는 작성자가 명확히 정한다.
 - `emphasis`: `{nodes:{ID:"blue"},edges:{"0":"red"}}`처럼 명시적으로 강조할 때만 사용한다. 파랑 또는 빨강, 문구 있는 화살표는 최대 하나, 전체 노드·선의 20% 이하. 글자는 검정.
+- `layers`: 선택. `topology` 모드와 같은 `annotations`·`order`·`directionalLeaders`·`emphasis` 레이어를 자유형 자산 위에 겹친다. `annotations[].anchor`는 자유형 자산 ID다. `--layers`를 함께 주면 같은 좌표계의 투명한 `topology.svg`, `annotations.svg`, `order.svg`도 내보낸다.
 - 문구는 어절 단위 두 줄 이내로 쓴다. 임의 도형, 자기 연결, 수학적 축, 모든 Mermaid 문법을 지원하는 범용 렌더러는 아니다. 복잡한 그래프에서 충돌이 해결되지 않을 수 있으므로 의미를 유지하는 배치 제약 수정, 전용 모드 또는 분리된 그림을 검토한다.

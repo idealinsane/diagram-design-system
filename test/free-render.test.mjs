@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -137,4 +137,18 @@ test('LR CLI separates incoming apex and diagonal feedback while preserving its 
  assert.ok(bp.at(-1)[1]<bp.at(-2)[1]);assert.ok(mp.at(-1)[0]>mp.at(-2)[0]);
  assert.equal(back.endBinding.elementId,'A');assert.equal(main.endBinding.elementId,'E');
  assert.equal(back.endArrowhead,'arrow');assert.equal(main.endArrowhead,'arrow');
+});
+
+test('free CLI can overlay shared layers on free-form assets and export independent layer files',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-free-layers-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const p=name=>join(dir,name);
+ writeFileSync(p('source.mmd'),'flowchart LR\nA["사용자"]\nB["웹 앱"]\nC["데이터베이스"]\nA --> B\nB --> C');
+ writeFileSync(p('config.json'),JSON.stringify({positions:{A:[0,1],B:[1,1],C:[2,1]},layers:{annotations:[{id:'gain',anchor:'B',heading:'입력으로 얻은 정보',detail:'자산 B에서 자격 증명을 확보'},{id:'move',anchor:'C',heading:'다음 자산으로 이동',detail:'같은 정보를 자산 C에 재사용'}],order:['gain','move']}}));
+ execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg'),'--layers',p('layers')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8'));
+ assert.ok(elements.some(e=>e.id==='annotation-gain-line'));
+ assert.ok(elements.some(e=>e.id.startsWith('ordinal-gain')));
+ assert.deepEqual(readdirSync(p('layers')).sort(),['annotations.svg','order.svg','topology.svg']);
+ const composite=readFileSync(p('out.svg'),'utf8'); assert.match(composite,/입력으로 얻은 정보/);
+ assert.doesNotMatch(readFileSync(p('layers/topology.svg'),'utf8'),/입력으로 얻은 정보/);
 });
