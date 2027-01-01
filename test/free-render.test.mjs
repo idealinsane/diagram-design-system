@@ -163,3 +163,27 @@ test('chronological layer layout places ordered annotations left-to-right',t=>{
  const x=id=>elements.find(e=>e.id==='ordinal-'+id+'-circle').x;
  assert.ok(x('first')<x('second'),'order badges should follow chronological order');
 });
+
+test('badge style attaches numbered badges to assets and a leaderless legend inside one grouped host',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-free-badges-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const p=name=>join(dir,name);
+ writeFileSync(p('source.mmd'),'flowchart LR\nA["바깥 자산"]\nB["서비스 하나"]\nC["서비스 둘"]\nA --> B\nB --- C');
+ writeFileSync(p('config.json'),JSON.stringify({positions:{A:[0,1],B:[1,1],C:[2,1]},groups:[{id:'host',title:'대상 호스트',nodes:['B','C']}],layers:{style:'badges',annotations:[{id:'first',anchor:'B',heading:'첫 번째',detail:'서비스에서 얻은 정보'},{id:'second',anchor:'C',heading:'두 번째',detail:'다른 서비스로 이동'},{id:'third',anchor:'B',heading:'세 번째',detail:'같은 자산을 다시 확인'}],order:['first','second','third']}}));
+ execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg'),'--layers',p('layers')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8'));
+ assert.ok(elements.some(e=>e.id==='free-group-host'));
+ assert.equal(elements.filter(e=>e.id.startsWith('annotation-')&&e.type==='arrow').length,0);
+ assert.equal(elements.filter(e=>e.id.startsWith('order-edge-')).length,0);
+ for(const id of ['first','second','third']){
+  assert.ok(elements.some(e=>e.id==='ordinal-'+id+'-circle'));
+  assert.ok(elements.some(e=>e.id==='legend-ordinal-'+id+'-circle'));
+ }
+ const firstCenter=elements.find(e=>e.id==='ordinal-first-circle'),a=elements.find(e=>e.id==='B');
+ assert.ok(firstCenter.x+firstCenter.width/2>=a.x-24&&firstCenter.x+firstCenter.width/2<=a.x+a.width+24);
+ assert.ok(firstCenter.y+firstCenter.height/2>=a.y-24&&firstCenter.y+firstCenter.height/2<=a.y+24);
+ assert.ok(elements.some(e=>e.type==='text'&&e.text==='첫 번째'));
+ const annotations=readFileSync(p('layers/annotations.svg'),'utf8');
+ const order=readFileSync(p('layers/order.svg'),'utf8');
+ assert.match(annotations,/첫 번째/);
+ assert.doesNotMatch(order,/첫 번째/);
+});

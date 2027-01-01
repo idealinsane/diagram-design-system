@@ -80,9 +80,11 @@ function primitives(scene, model, emphasis) {
     const id = 'annotation-' + t.id,
       g = [id, 'technical-annotations'],
       meta = role('annotations', { annotationId: t.id, anchorId: t.anchor });
-    const directional = t.directed;
-    add(stroke(id + '-line', t.leader, directional ? 'directed' : 'label'), g, meta);
-    if (!directional) add(circle(id + '-pin', ...t.pin, 3.2), g, meta);
+    if (model.style !== 'badges') {
+      const directional = t.directed;
+      add(stroke(id + '-line', t.leader, directional ? 'directed' : 'label'), g, meta);
+      if (!directional) add(circle(id + '-pin', ...t.pin, 3.2), g, meta);
+    }
     for (const l of model.labels.filter((v) => v.id === t.id))
       add(
         run(`${id}-${l.part}-${l.index}`, l.text, l.size, l.part === 'heading' ? heading(t.id) : secondary),
@@ -102,7 +104,14 @@ function primitives(scene, model, emphasis) {
       g = [id, 'event-order'],
       meta = role('order', { annotationId: b.id, ordinal: b.n });
     add(circle(id + '-circle', b.x, b.y, b.r, true), g, meta);
-    add(run(id + '-text', String(b.n), b.n < 10 ? theme.badge : 17, ink), g, meta, [b.x, b.y + 0.4]);
+    add(run(id + '-text', String(b.n), b.fontSize ?? (b.n < 10 ? theme.badge : 17), ink), g, meta, [b.x, b.y + 0.4]);
+  }
+  for (const b of model.order.legendBadges ?? []) {
+    const id = 'legend-ordinal-' + b.id,
+      g = [id, 'event-order'],
+      meta = role('order', { annotationId: b.id, ordinal: b.n });
+    add(circle(id + '-circle', b.x, b.y, b.r, true), g, meta);
+    add(run(id + '-text', String(b.n), b.fontSize ?? 15, ink), g, meta, [b.x, b.y + 0.4]);
   }
   const generated = native(skeletons),
     ids = new Set(scene.elements.map((e) => e.id)),
@@ -123,7 +132,7 @@ function primitives(scene, model, emphasis) {
     // Leaders are not bound diagram edges; their coordinates are the fixed model pins.
     if (e.type === 'arrow' && e.customData.layer === 'annotations') {
       const route = model.annotations.find((a) => a.id === e.customData.annotationId).leader;
-      e.points = route.map(([x, y]) => [x - e.x, y - e.y]);
+      if (route) e.points = route.map(([x, y]) => [x - e.x, y - e.y]);
     }
     if (e.points) {
       for (const [axis, k] of ['width', 'height'].entries()) {
