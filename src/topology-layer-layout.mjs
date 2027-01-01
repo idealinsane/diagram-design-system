@@ -74,9 +74,10 @@ export function getAssets(elements) {
 export function validateSpec(spec, assets) {
   const allowed = (x, keys) => isObject(x) && Object.keys(x).every((k) => keys.includes(k));
   ok(
-    allowed(spec, ['annotations', 'order', 'directionalLeaders', 'emphasis']),
+    allowed(spec, ['annotations', 'order', 'directionalLeaders', 'emphasis', 'layout']),
     'layers requires annotations and optional order, directionalLeaders, emphasis.'
   );
+  ok(spec.layout === undefined || spec.layout === 'chronological', 'Invalid layer layout: ' + spec.layout);
   const { annotations: a, order } = spec;
   ok(Array.isArray(a) && a.length >= 1 && a.length <= 40, '주석은 1~40개가 필요해.');
   const ids = new Set(),
@@ -219,7 +220,7 @@ function makeObstacles(elements, assets) {
 // network caption over the anchor) can use side channels in the empty gutters.
 const band = (pts, pad = 2.5) => segments(pts).map(([a, b]) => sides(a, b, pad));
 const intersects = (a, b) => a.some((x) => b.some((y) => overlap(x, y)));
-function route(slots, obs, baseTop, ignoreLines = false) {
+function route(slots, obs, baseTop, ignoreLines = false, allowCrossings = false) {
   const options = new Map(),
     tracks = Math.max(3, slots.length + 1);
   for (const t of slots) {
@@ -247,6 +248,9 @@ function route(slots, obs, baseTop, ignoreLines = false) {
         );
     const paths = [],
       used = new Set();
+    const fan = clean([[t.x, t.guideY], [t.x, t.guideY + 20], t.pin]);
+    if (fan && fan.length === 3 && clear(fan))
+      paths.push({ path: fan, bands: band(fan, 3), cost: 24 + Math.abs(t.x - px) * 0.12 });
     for (const x of xs) {
       const turns = x === px ? [endY] : [endY, py - 9, py - 5, py - 24, py - 32];
       for (const y of turns) {
@@ -280,7 +284,7 @@ function route(slots, obs, baseTop, ignoreLines = false) {
     if (++tries > 12000) return false;
     const t = queue[i];
     for (const cand of options.get(t.id)) {
-      if (done.some((p) => intersects(cand.bands, p.bands))) continue;
+      if (!allowCrossings && done.some((p) => intersects(cand.bands, p.bands))) continue;
       done.push(cand);
       t.leader = cand.path;
       if (select(i + 1)) return true;
@@ -386,14 +390,36 @@ export function createLayout(scene, spec, measure, options = {}) {
       });
     });
   }
-  slots.sort((a, b) => a.pin[0] - b.pin[0] || a.pin[1] - b.pin[1]);
-  const xs = pack(slots, left, right);
   const height = (t) => blockHeight(t.heading) + (t.detail.length ? theme.subGap + blockHeight(t.detail) : 0);
-  for (const [i, t] of slots.entries()) {
-    t.x = xs[i];
+  const placeChronological = () => {
+    const orderIndex = new Map(spec.order.map((id, i) => [id, i]));
+    slots.sort((a, b) => orderIndex.get(a.id) - orderIndex.get(b.id));
+    const total = slots.reduce((sum, t) => sum + t.w, 0) + theme.gap * (slots.length - 1);
+    let cursor = left + (right - left - total) / 2;
+    for (const t of slots) {
+      t.x = r2(cursor + t.w / 2);
+      cursor += t.w + theme.gap;
+    }
+  };
+  const placeAnchored = () => {
+    slots.sort((a, b) => a.pin[0] - b.pin[0] || a.pin[1] - b.pin[1]);
+    const xs = pack(slots, left, right);
+    for (const [i, t] of slots.entries()) t.x = xs[i];
+  };
+  const chronological = spec.layout === 'chronological' && spec.order?.length;
+  if (chronological) placeChronological();
+  else placeAnchored();
+  for (const t of slots) {
     t.guideY = Math.floor(top) - 17 - (Math.max(3, slots.length + 1) - 1) * theme.wireGap - 14;
   }
-  route(slots, makeObstacles(scene.elements, assets), Math.floor(top), options.free === true);
+  try {
+    route(slots, makeObstacles(scene.elements, assets), Math.floor(top), options.free === true, chronological);
+  } catch (error) {
+    if (!chronological) throw error;
+    for (const t of slots) delete t.leader;
+    placeAnchored();
+    route(slots, makeObstacles(scene.elements, assets), Math.floor(top), options.free === true);
+  }
   const guideY = Math.min(Math.floor(top) - 17, ...slots.map((t) => t.leader[1][1])) - 14;
   const headY = guideY - 11 - Math.max(...slots.map(height));
   const labels = [];
