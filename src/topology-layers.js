@@ -1,7 +1,7 @@
 import { convertToExcalidrawElements as convert, exportToSvg } from '@excalidraw/excalidraw';
 import { createLayout, theme, layerTag } from './topology-layer-layout.mjs';
 import { check } from './data-source.mjs';
-import { addLabelBackings } from './native-labels.mjs';
+import { prepareLabelMasks } from './native-labels.mjs';
 import { ink, gray, secondary, paper } from './topology-symbols.mjs';
 const native = (items) => convert(items, { regenerateIds: false });
 const common = {
@@ -190,7 +190,7 @@ async function exportScene(elements, view, background) {
     );
   document.getElementById('diagram').replaceChildren(svg);
   const labels = elements.filter((t) => t.type === 'text' && t.containerId?.startsWith('link-'));
-  check(addLabelBackings(svg, labels, 17, 1) === labels.length, 'Export link label mismatch');
+  check(prepareLabelMasks(svg, labels, 17, 1) === labels.length, 'Export link label mismatch');
   return svg.outerHTML;
 }
 
