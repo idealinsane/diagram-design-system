@@ -28,7 +28,7 @@ test('free CLI renders independent cases, native labels and deterministic geomet
  assert.equal(by.get('A').x,by.get('C').x);assert.equal(by.get('B').x,by.get('D').x);
  const geom=elements=>elements.map(e=>({key:e.containerId??e.id,type:e.type,x:e.x,y:e.y,width:e.width,height:e.height,points:e.points,text:e.text}));
  assert.deepEqual(geom(els),geom(read('second')));
- const svg=readFileSync(p('first.svg'),'utf8');assert.match(svg,/검사/);assert.match(svg,/관계/);assert.match(svg,/<mask[^>]*id="mask-free-edge-1"[^>]*maskUnits="userSpaceOnUse"/);assert.match(svg,/fill="#fff"/);
+ const svg=readFileSync(p('first.svg'),'utf8');assert.match(svg,/검사/);assert.match(svg,/관계/);assert.doesNotMatch(svg,/<mask\b|\smask="url\(#/);assert.match(svg,/fill="#fff"/);
  writeFileSync(p('config.json'),JSON.stringify({...config,positions:{...config.positions,B:[0,0]}}));
  assert.throws(()=>run('bad'));assert.equal(existsSync(p('bad.excalidraw')),false);assert.equal(existsSync(p('bad.svg')),false);
 });
