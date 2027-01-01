@@ -469,11 +469,14 @@ function badgeLayout(scene, spec, assets, measure) {
       ...legendBadges.map(({ x, y, r }) => [x - r, y - r, x + r, y + r]),
     ]);
     const width = box[2] - box[0], height = box[3] - box[1];
-    const score = Math.abs(Math.log((width / height) / 2));
+    // Two units of width have the same display cost as one unit of height
+    // on a landscape figure. Minimize the larger normalized side so the
+    // diagram fills the available frame instead of shrinking on a height cap.
+    const score = Math.max(width / 2, height);
     return { kind, labels, legendBadges, legendBounds, rectangles, score, area: width * height };
   }
   // A wide diagram should stay wide when its numbered explanation is added.
-  // Prefer the arrangement nearest a 2:1 landscape frame, then the smaller one.
+  // Prefer the arrangement with the largest readable scale, then the smaller one.
   const candidate = ['below-1', 'below-2', 'side']
     .map((kind) => legendCandidate(kind))
     .sort((a, b) => a.score - b.score || a.area - b.area)[0];
