@@ -1,15 +1,60 @@
 {
-  "columns": [["Reader"], ["Desk"], ["Catalog"], ["Notice"]],
-  "barrier": {"before": "Desk", "label": "도서관 서비스"},
-  "layers": {
-    "style": "badges",
-    "annotations": [
-      {"id": "receive", "anchor": "Desk", "heading": "예약 신청", "detail": "포털이 신청을 접수"},
-      {"id": "verify", "anchor": "Desk", "heading": "대출 자격 확인", "detail": "회원 상태와 한도를 확인"},
-      {"id": "reserve", "anchor": "Catalog", "heading": "예약 등록", "detail": "도서 상태를 갱신"},
-      {"id": "notify", "anchor": "Notice", "heading": "결과 안내", "detail": "처리 결과를 발송"}
+  "columns": [
+    [
+      "Reader"
     ],
-    "order": ["receive", "verify", "reserve", "notify"],
-    "emphasis": {"heading": "verify"}
+    [
+      "Desk"
+    ],
+    [
+      "Catalog"
+    ],
+    [
+      "Notice"
+    ]
+  ],
+  "barrier": {
+    "before": "Desk",
+    "label": "도서관 서비스"
+  },
+  "layers": {
+    "annotations": [
+      {
+        "id": "receive",
+        "anchor": "Desk",
+        "heading": "예약 신청",
+        "detail": "포털이 신청을 접수"
+      },
+      {
+        "id": "verify",
+        "anchor": "Desk",
+        "heading": "대출 자격 확인",
+        "detail": "회원 상태와 한도를 확인"
+      },
+      {
+        "id": "reserve",
+        "anchor": "Catalog",
+        "heading": "예약 등록",
+        "detail": "도서 상태를 갱신"
+      },
+      {
+        "id": "notify",
+        "anchor": "Notice",
+        "heading": "결과 안내",
+        "detail": "처리 결과를 발송"
+      }
+    ],
+    "order": [
+      "receive",
+      "verify",
+      "reserve",
+      "notify"
+    ],
+    "emphasis": {
+      "heading": "verify"
+    },
+    "presentation": {
+      "kind": "badges"
+    }
   }
 }

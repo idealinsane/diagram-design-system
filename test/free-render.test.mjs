@@ -157,7 +157,7 @@ test('chronological layer layout places ordered annotations left-to-right',t=>{
  const dir=mkdtempSync(join(tmpdir(),'dds-free-chrono-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const p=name=>join(dir,name);
  writeFileSync(p('source.mmd'),'flowchart LR\nA["왼쪽"]\nB["가운데"]\nC["오른쪽"]\nA --> B\nB --> C');
- writeFileSync(p('config.json'),JSON.stringify({positions:{A:[0,1],B:[1,1],C:[2,1]},layers:{layout:'chronological',annotations:[{id:'first',anchor:'C',heading:'첫 번째',detail:'오른쪽 자산에서 얻은 정보'},{id:'second',anchor:'A',heading:'두 번째',detail:'왼쪽 자산으로 이동한 정보'}],order:['first','second']}}));
+ writeFileSync(p('config.json'),JSON.stringify({positions:{A:[0,1],B:[1,1],C:[2,1]},layers:{presentation:{kind:'cards',layout:'chronological'},annotations:[{id:'first',anchor:'C',heading:'첫 번째',detail:'오른쪽 자산에서 얻은 정보'},{id:'second',anchor:'A',heading:'두 번째',detail:'왼쪽 자산으로 이동한 정보'}],order:['first','second']}}));
  execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg')],{stdio:'pipe'});
  const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8'));
  const x=id=>elements.find(e=>e.id==='ordinal-'+id+'-circle').x;
@@ -168,7 +168,7 @@ test('badge style attaches numbered badges to assets and a leaderless legend ins
  const dir=mkdtempSync(join(tmpdir(),'dds-free-badges-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const p=name=>join(dir,name);
  writeFileSync(p('source.mmd'),'flowchart LR\nA["바깥 자산"]\nB["서비스 하나"]\nC["서비스 둘"]\nA --> B\nB --- C');
- writeFileSync(p('config.json'),JSON.stringify({positions:{A:[0,1],B:[1,1],C:[2,1]},groups:[{id:'host',title:'대상 호스트',nodes:['B','C']}],layers:{style:'badges',annotations:[{id:'first',anchor:'B',heading:'첫 번째',detail:'서비스에서 얻은 정보'},{id:'second',anchor:'C',heading:'두 번째',detail:'다른 서비스로 이동'},{id:'third',anchor:'B',heading:'세 번째',detail:'같은 자산을 다시 확인'}],order:['first','second','third']}}));
+ writeFileSync(p('config.json'),JSON.stringify({positions:{A:[0,1],B:[1,1],C:[2,1]},groups:[{id:'host',title:'대상 호스트',nodes:['B','C']}],layers:{presentation:{kind:'badges'},annotations:[{id:'first',anchor:'B',heading:'첫 번째',detail:'서비스에서 얻은 정보'},{id:'second',anchor:'C',heading:'두 번째',detail:'다른 서비스로 이동'},{id:'third',anchor:'B',heading:'세 번째',detail:'같은 자산을 다시 확인'}],order:['first','second','third']}}));
  execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg'),'--layers',p('layers')],{stdio:'pipe'});
  const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8'));
  assert.ok(elements.some(e=>e.id==='free-group-host'));

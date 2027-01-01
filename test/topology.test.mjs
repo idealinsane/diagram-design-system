@@ -38,12 +38,12 @@ test('layer inputs reject manual positions, ambiguous ordering and unknown empha
   [l=>l.emphasis.heading='absent',/emphasis.heading/],
   [l=>l.emphasis={color:'#111111'},/emphasis.heading/],
   [l=>l.emphasis.color='#ZZZZZZ',/hex/],
-  [l=>l.directionalLeaders=['absent'],/directionalLeaders/],
-  [l=>l.directionalLeaders=['verify','verify'],/directionalLeaders/],
-  [l=>l.style='pins',/Invalid layer style/],
-  [l=>{l.style='badges';l.directionalLeaders=[];delete l.order;},/Requires order|requires order/],
-  [l=>{l.style='badges';l.directionalLeaders=['receive'];},/directional leaders/],
-  [l=>{l.style='badges';l.directionalLeaders=[];l.layout='chronological';},/no layout/]
+  [l=>l.presentation.directionalLeaders=['absent'],/directionalLeaders/],
+  [l=>l.presentation.directionalLeaders=['verify','verify'],/directionalLeaders/],
+  [l=>l.presentation.kind='pins',/presentation must name kind/],
+  [l=>{l.presentation={kind:'badges'};delete l.order;},/Badges presentation requires order/],
+  [l=>{l.presentation={kind:'badges',layout:'chronological'};},/Unknown presentation setting/],
+  [l=>{l.presentation={kind:'badges',directionalLeaders:['receive']};},/Unknown presentation setting/]
  ]){
   const {layers}=input();change(layers);
   assert.throws(()=>validateSpec(layers,assets),message);
@@ -100,7 +100,7 @@ test('shared frame: two pins on one asset, one colored heading, three independen
 
 test('topology badge style attaches order badges and omits leaders and order arrows',t=>{
  const config=input();
- config.layers={style:'badges',annotations:config.layers.annotations,order:config.layers.order,emphasis:config.layers.emphasis};
+ config.layers={presentation:{kind:'badges'},annotations:config.layers.annotations,order:config.layers.order,emphasis:config.layers.emphasis};
  const {elements,get,layers,read}=render(t,source,config);
  assert.deepEqual(layers,['annotations.svg','order.svg','topology.svg']);
  assert.equal(elements.filter(e=>e.id.startsWith('annotation-')&&e.type==='arrow').length,0);

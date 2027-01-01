@@ -74,11 +74,21 @@ export function getAssets(elements) {
 export function validateSpec(spec, assets) {
   const allowed = (x, keys) => isObject(x) && Object.keys(x).every((k) => keys.includes(k));
   ok(
-    allowed(spec, ['annotations', 'order', 'directionalLeaders', 'emphasis', 'layout', 'style']),
-    'layers uses annotations and optional order, directionalLeaders, emphasis, layout, style.'
+    allowed(spec, ['annotations', 'order', 'emphasis', 'presentation']),
+    'layers uses annotations and optional order, emphasis, presentation.'
   );
-  ok(spec.style === undefined || spec.style === 'cards' || spec.style === 'badges', 'Invalid layer style: ' + spec.style);
-  ok(spec.layout === undefined || spec.layout === 'chronological', 'Invalid layer layout: ' + spec.layout);
+  const presentation = spec.presentation ?? { kind: 'cards' };
+  ok(
+    isObject(presentation) && (presentation.kind === 'cards' || presentation.kind === 'badges'),
+    'layers.presentation must name kind "cards" or "badges".'
+  );
+  ok(
+    allowed(presentation, presentation.kind === 'badges' ? ['kind'] : ['kind', 'layout', 'directionalLeaders']),
+    'Unknown presentation setting for ' + presentation.kind + '.'
+  );
+  if (presentation.kind === 'cards') {
+    ok(presentation.layout === undefined || presentation.layout === 'chronological', 'Invalid card layout: ' + presentation.layout);
+  }
   const { annotations: a, order } = spec;
   ok(Array.isArray(a) && a.length >= 1 && a.length <= 40, '주석은 1~40개가 필요해.');
   const ids = new Set(),
@@ -110,17 +120,15 @@ export function validateSpec(spec, assets) {
         order.every((id) => ids.has(id)),
       '분석 단계 순서는 주석 ID를 하나씩 빠짐없이 지정해야 해.'
     );
-  const badges = spec.style === 'badges';
-  ok(!badges || order !== undefined, 'Badge style requires order.');
-  const { directionalLeaders = [], emphasis } = spec;
-  ok(!badges || directionalLeaders.length === 0, 'Badge style has no directional leaders.');
-  ok(!badges || spec.layout === undefined, 'Badge style has no layout option.');
+  ok(presentation.kind !== 'badges' || order !== undefined, 'Badges presentation requires order.');
+  const directionalLeaders = presentation.kind === 'cards' ? (presentation.directionalLeaders ?? []) : [];
   ok(
     Array.isArray(directionalLeaders) &&
       new Set(directionalLeaders).size === directionalLeaders.length &&
       directionalLeaders.every((id) => ids.has(id)),
     'directionalLeaders must name distinct annotation IDs.'
   );
+  const { emphasis } = spec;
   if (emphasis !== undefined) {
     ok(
       allowed(emphasis, ['heading', 'color']) && ids.has(emphasis.heading),
@@ -498,7 +506,7 @@ function badgeLayout(scene, spec, assets, measure) {
 export function createLayout(scene, spec, measure, options = {}) {
   const assets = getAssets(scene.elements);
   validateSpec(spec, assets);
-  if (spec.style === 'badges') return badgeLayout(scene, spec, assets, measure);
+  if ((spec.presentation?.kind ?? 'cards') === 'badges') return badgeLayout(scene, spec, assets, measure);
   const sourceBounds = union(scene.elements.map(bounds)),
     [left, top, right] = sourceBounds;
   const groups = new Map(assets.map((a) => [a.id, []]));
@@ -509,7 +517,7 @@ export function createLayout(scene, spec, measure, options = {}) {
     groups.get(item.anchor).push(item);
   }
   const slots = [],
-    directed = new Set(spec.directionalLeaders ?? []);
+    directed = new Set(spec.presentation?.directionalLeaders ?? []);
   for (const a of assets) {
     const list = groups.get(a.id),
       m = list.length;
@@ -550,7 +558,7 @@ export function createLayout(scene, spec, measure, options = {}) {
     const xs = pack(slots, left, right);
     for (const [i, t] of slots.entries()) t.x = xs[i];
   };
-  const chronological = spec.layout === 'chronological' && spec.order?.length;
+  const chronological = spec.presentation?.layout === 'chronological' && spec.order?.length;
   if (chronological) placeChronological();
   else placeAnchored();
   for (const t of slots) {

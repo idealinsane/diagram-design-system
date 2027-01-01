@@ -14,13 +14,13 @@
 - `groups`는 노드 ID별 아이콘 구성 요소 `{kind,label}` 2~4개를 한 끝점으로 묶는다. `kind`는 접두사를 뺀 아이콘 이름이다. 그룹 노드에 다른 클래스나 `symbols`를 지정하지 않는다. 구성 요소 묶음은 별도 망이 아니다.
 - 같은 열 두 행은 `"split":{"between":["B","C"],"labels":["상단","하단"]}`, 전체 세로 경계는 `"barrier":{"before":"B","label":"영역"}`으로 표시한다. `label`은 경계 오른쪽에 표시하는 문구이며, 실제로 확인된 영역 또는 경계 이름을 쓴다. 분할 직후 열의 한 행만 다른 망과 맞닿으면 `"barrier":{"before":"D","row":"lower"}`처럼 `upper` 또는 `lower`를 쓴다. 부분 경계는 목적지 이름이 영역을 나타내면 라벨을 생략할 수 있다. 경계는 노드나 차단의 증거가 아니다.
 
-**주석과 순서.** 실제 구성은 바탕에 두고 분석 단계·기능·영향은 가상의 장비가 아니라 같은 설정의 `layers`에 넣는다. 순서 표시는 `examples/topology-badges.mmd`와 `examples/topology-badges.json`의 `style: "badges"`를 우선 검토한다. 카드와 지시선이 필요한 경우에만 `examples/topology-layers.mmd`와 `examples/topology-layers.json`의 기본 방식을 쓴다.
+**주석과 순서.** 실제 구성은 바탕에 두고 분석 단계·기능·영향은 가상의 장비가 아니라 같은 설정의 `layers`에 넣는다. 표현은 도식의 밀도와 설명 방식에 따라 고른다. 여러 분석 단계가 여러 자산에 퍼지거나 같은 자산에 단계가 겹쳐 지시선이 복잡해지면 `presentation.kind: "badges"`로 순서 번호를 자산에 직접 붙이고 설명을 번호순 목록으로 둔다(`examples/topology-badges.mmd`, `examples/topology-badges.json`). 주석 수가 적고 자산 가까이에 긴 설명을 두어야 하거나 지시선 방향 자체가 의미를 가지면 `presentation.kind: "cards"`로 카드와 지시선을 쓴다(`examples/topology-layers.mmd`, `examples/topology-layers.json`).
 
 - `layers.annotations`: `{id, anchor, heading, detail?}` 형식의 주석 1~40개다. 고유 `id`는 영문자나 밑줄로 시작하고 영문자·숫자·밑줄·하이픈을 써서 최대 72자로 짓는다. `anchor`에는 표시 이름이 아닌 실제 노드 ID를 넣는다. `heading`은 제목이고 `detail`은 선택 설명이다. 좌표는 입력하지 않는다.
 - `layers.order`: 전체 분석 단계 순서가 확인된 경우에만 모든 주석 ID를 시간순으로 한 번씩 쓴다. 생략하면 순서 레이어가 없다. 번호는 지정한 분석 단계 순서를 의미한다. `steps`와 같은 번호를 중복 표기하지 않는다.
-- `layers.style`: 선택. `"badges"`면 `layers.order`의 1, 2, 3 번호를 각 자산 사각형 왼쪽 위에 붙이고, 설명 카드·지시선·순서 화살표를 그리지 않는다. 단계 설명은 도식 옆이나 아래에 번호순 목록으로 자동 배치한다. 좌상단이 이미 붙은 배지나 다른 요소와 겹치면 자산의 다른 모서리나 가장 가까운 바깥쪽으로 옮긴다. `badges`에는 `order`가 필요하고 `directionalLeaders`·`layout`을 쓸 수 없다. 생략하면 기존 카드·지시선 방식이다.
-- `layers.layout`: 카드 방식에서만 선택. `chronological`이면 주석을 `order` 순서대로 왼쪽에서 오른쪽으로 배치한다. 지시선을 모두 배치할 수 없으면 자산 위치 기준 배치로 되돌아간다. 기본은 자산 위치 기준이다.
-- `layers.directionalLeaders`: 주석에서 자산을 가리키는 지시선은 기본적으로 방향 없는 선으로 두고 자산과 맞닿는 끝에 점을 찍는다. 순서는 `layers.order`의 번호와 화살표가 담당하므로, 순서를 아는 주석에 방향 화살촉을 겹쳐 쓰지 않는다. 화살 방향 자체가 의미일 때만 해당 주석 ID를 `layers.directionalLeaders`에 지정한다. 지시선과 순서 화살표는 바탕 연결을 추가하거나 방향을 바꾸지 않는다.
+- `layers.presentation`: 선택. 표현 층은 `kind`로 가른다. 기본값은 `{"kind":"cards"}`다.
+  - `{"kind":"cards"}`: 카드와 지시선을 쓴다. 선택 필드 `layout`은 `chronological`일 때 주석 카드를 `order` 순서대로 왼쪽에서 오른쪽에 배치하고, 지시선을 모두 배치할 수 없으면 자산 위치 기준으로 되돌아간다. 선택 필드 `directionalLeaders`는 화살 방향 자체가 의미인 주석 ID만 지정한다. 지시선은 기본적으로 방향 없는 선과 자산 쪽 끝점을 쓰며, 순서는 `layers.order`의 번호와 순서 화살표가 나타낸다. 지시선과 순서 화살표는 바탕 연결을 추가하거나 방향을 바꾸지 않는다.
+  - `{"kind":"badges"}`: `layers.order`의 1, 2, 3 번호를 각 자산 사각형 왼쪽 위에 붙이고 설명 카드·지시선·순서 화살표를 그리지 않는다. 단계 설명은 도식 옆이나 아래의 번호순 목록으로 자동 배치한다. 좌상단이 이미 붙은 배지나 다른 요소와 겹치면 자산의 다른 모서리나 가장 가까운 바깥쪽으로 옮긴다. `order`가 필요하며 카드 전용 필드는 이 모양에 두지 않는다.
 - `layers.emphasis`: `{"heading":"verify"}`는 해당 제목 하나만 진한 빨강(`#9d0924`)으로 표시한다. 다른 색이 필요하면 같은 객체의 `color`에 읽기 쉬운 `#RRGGBB`를 지정한다.
 
 기본 그림은 활성 레이어의 합성본이다. `layers.annotations`가 있을 때 `--svg`와 `--layers <새 폴더>`를 함께 지정하면 투명한 `topology.svg`, `annotations.svg`와 순서가 있을 때만 `order.svg`를 추가한다. `--png`를 쓰면 각 PNG도 추가된다. 레이어를 자르거나 별도 그래픽으로 대체하지 않는다. 정적 이미지에는 실시간 연결이 없으므로 바탕을 바꾸면 모두 다시 생성한다.
