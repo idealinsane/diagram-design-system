@@ -1,0 +1,24 @@
+{
+  "spacing": "compact",
+  "positions": {
+    "SSH": [0, 0],
+    "GIT": [0, 1],
+    "WEB": [2, 0],
+    "APP": [3, 0],
+    "DB": [4, 0]
+  },
+  "groups": [
+    {"id": "host", "title": "10.0.0.10 · 외부 22, 80 (443 필터링)", "nodes": ["SSH", "GIT", "WEB", "APP", "DB"]},
+    {"id": "sshpath", "title": "22 경유", "nodes": ["SSH", "GIT"]},
+    {"id": "webpath", "title": "80 경유", "nodes": ["WEB", "APP", "DB"]}
+  ],
+  "layers": {
+    "style": "badges",
+    "annotations": [
+      {"id": "ssh-gate", "anchor": "SSH", "heading": "SSH 경유", "detail": "SSH 접근 뒤 Gitea에 닿는다"},
+      {"id": "web-gate", "anchor": "WEB", "heading": "80 요청 유입", "detail": "Nginx가 요청을 API로 넘긴다"},
+      {"id": "db-use", "anchor": "DB", "heading": "DB 사용", "detail": "API가 MySQL을 조회한다"}
+    ],
+    "order": ["web-gate", "ssh-gate", "db-use"]
+  }
+}

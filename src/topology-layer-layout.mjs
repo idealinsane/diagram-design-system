@@ -75,7 +75,7 @@ export function validateSpec(spec, assets) {
   const allowed = (x, keys) => isObject(x) && Object.keys(x).every((k) => keys.includes(k));
   ok(
     allowed(spec, ['annotations', 'order', 'directionalLeaders', 'emphasis', 'layout', 'style']),
-    'layers requires annotations and optional order, directionalLeaders, emphasis.'
+    'layers uses annotations and optional order, directionalLeaders, emphasis, layout, style.'
   );
   ok(spec.style === undefined || spec.style === 'cards' || spec.style === 'badges', 'Invalid layer style: ' + spec.style);
   ok(spec.layout === undefined || spec.layout === 'chronological', 'Invalid layer layout: ' + spec.layout);
@@ -108,12 +108,13 @@ export function validateSpec(spec, assets) {
         order.length === ids.size &&
         new Set(order).size === ids.size &&
         order.every((id) => ids.has(id)),
-      '사건 순서는 주석 ID를 하나씩 빠짐없이 지정해야 해.'
+      '분석 단계 순서는 주석 ID를 하나씩 빠짐없이 지정해야 해.'
     );
   const badges = spec.style === 'badges';
   ok(!badges || order !== undefined, 'Badge style requires order.');
   const { directionalLeaders = [], emphasis } = spec;
   ok(!badges || directionalLeaders.length === 0, 'Badge style has no directional leaders.');
+  ok(!badges || spec.layout === undefined, 'Badge style has no layout option.');
   ok(
     Array.isArray(directionalLeaders) &&
       new Set(directionalLeaders).size === directionalLeaders.length &&

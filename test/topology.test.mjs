@@ -33,13 +33,17 @@ test('layer inputs reject manual positions, ambiguous ordering and unknown empha
   [l=>l.annotations[0].x=0,/좌표/],
   [l=>l.annotations[0].anchor='absent',/자산 ID/],
   [l=>l.annotations[0].id='verify',/주석 ID/],
-  [l=>l.order.pop(),/사건 순서/],
-  [l=>l.order[0]='verify',/사건 순서/],
+  [l=>l.order.pop(),/분석 단계 순서/],
+  [l=>l.order[0]='verify',/분석 단계 순서/],
   [l=>l.emphasis.heading='absent',/emphasis.heading/],
   [l=>l.emphasis={color:'#111111'},/emphasis.heading/],
   [l=>l.emphasis.color='#ZZZZZZ',/hex/],
   [l=>l.directionalLeaders=['absent'],/directionalLeaders/],
-  [l=>l.directionalLeaders=['verify','verify'],/directionalLeaders/]
+  [l=>l.directionalLeaders=['verify','verify'],/directionalLeaders/],
+  [l=>l.style='pins',/Invalid layer style/],
+  [l=>{l.style='badges';l.directionalLeaders=[];delete l.order;},/Requires order|requires order/],
+  [l=>{l.style='badges';l.directionalLeaders=['receive'];},/directional leaders/],
+  [l=>{l.style='badges';l.directionalLeaders=[];l.layout='chronological';},/no layout/]
  ]){
   const {layers}=input();change(layers);
   assert.throws(()=>validateSpec(layers,assets),message);
@@ -91,6 +95,18 @@ test('shared frame: two pins on one asset, one colored heading, three independen
  assert.doesNotMatch(read('layers/topology.svg'),/대출 자격 확인/);
  assert.doesNotMatch(read('layers/order.svg'),/대출 자격 확인/);
  assert.throws(run,/Refusing to overwrite/);
+});
+
+
+test('topology badge style attaches order badges and omits leaders and order arrows',t=>{
+ const config=input();
+ config.layers={style:'badges',annotations:config.layers.annotations,order:config.layers.order,emphasis:config.layers.emphasis};
+ const {elements,get,layers,read}=render(t,source,config);
+ assert.deepEqual(layers,['annotations.svg','order.svg','topology.svg']);
+ assert.equal(elements.filter(e=>e.id.startsWith('annotation-')&&e.type==='arrow').length,0);
+ assert.ok(get('ordinal-receive-circle'));assert.ok(get('legend-ordinal-receive-circle'));
+ assert.equal(get('order-edge-0'),undefined);
+ assert.match(read('layers/annotations.svg'),/예약 신청/);
 });
 
 test('no implied color, order, directional leaders or network direction',t=>{

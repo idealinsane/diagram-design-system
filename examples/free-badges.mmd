@@ -1,0 +1,9 @@
+flowchart LR
+SSH["22/tcp SSH"]
+GIT["3000/tcp Gitea"]
+WEB["80/tcp Nginx"]
+APP["8081/tcp API"]
+DB["3306/tcp MySQL"]
+WEB -->|프록시| APP
+APP -->|DB 연결| DB
+SSH ---|SSH 터널| GIT
