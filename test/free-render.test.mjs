@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -137,4 +137,53 @@ test('LR CLI separates incoming apex and diagonal feedback while preserving its 
  assert.ok(bp.at(-1)[1]<bp.at(-2)[1]);assert.ok(mp.at(-1)[0]>mp.at(-2)[0]);
  assert.equal(back.endBinding.elementId,'A');assert.equal(main.endBinding.elementId,'E');
  assert.equal(back.endArrowhead,'arrow');assert.equal(main.endArrowhead,'arrow');
+});
+
+test('free CLI can overlay shared layers on free-form assets and export independent layer files',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-free-layers-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const p=name=>join(dir,name);
+ writeFileSync(p('source.mmd'),'flowchart LR\nA["사용자"]\nB["웹 앱"]\nC["데이터베이스"]\nA --> B\nB --> C');
+ writeFileSync(p('config.json'),JSON.stringify({positions:{A:[0,1],B:[1,1],C:[2,1]},layers:{annotations:[{id:'gain',anchor:'B',heading:'입력으로 얻은 정보',detail:'자산 B에서 자격 증명을 확보'},{id:'move',anchor:'C',heading:'다음 자산으로 이동',detail:'같은 정보를 자산 C에 재사용'}],order:['gain','move']}}));
+ execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg'),'--layers',p('layers')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8'));
+ assert.ok(elements.some(e=>e.id==='annotation-gain-line'));
+ assert.ok(elements.some(e=>e.id.startsWith('ordinal-gain')));
+ assert.deepEqual(readdirSync(p('layers')).sort(),['annotations.svg','order.svg','topology.svg']);
+ const composite=readFileSync(p('out.svg'),'utf8'); assert.match(composite,/입력으로 얻은 정보/);
+ assert.doesNotMatch(readFileSync(p('layers/topology.svg'),'utf8'),/입력으로 얻은 정보/);
+});
+
+test('chronological layer layout places ordered annotations left-to-right',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-free-chrono-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const p=name=>join(dir,name);
+ writeFileSync(p('source.mmd'),'flowchart LR\nA["왼쪽"]\nB["가운데"]\nC["오른쪽"]\nA --> B\nB --> C');
+ writeFileSync(p('config.json'),JSON.stringify({positions:{A:[0,1],B:[1,1],C:[2,1]},layers:{presentation:{kind:'cards',layout:'chronological'},annotations:[{id:'first',anchor:'C',heading:'첫 번째',detail:'오른쪽 자산에서 얻은 정보'},{id:'second',anchor:'A',heading:'두 번째',detail:'왼쪽 자산으로 이동한 정보'}],order:['first','second']}}));
+ execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8'));
+ const x=id=>elements.find(e=>e.id==='ordinal-'+id+'-circle').x;
+ assert.ok(x('first')<x('second'),'order badges should follow chronological order');
+});
+
+test('badge style attaches numbered badges to assets and a leaderless legend inside one grouped host',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-free-badges-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const p=name=>join(dir,name);
+ writeFileSync(p('source.mmd'),'flowchart LR\nA["바깥 자산"]\nB["서비스 하나"]\nC["서비스 둘"]\nA --> B\nB --- C');
+ writeFileSync(p('config.json'),JSON.stringify({positions:{A:[0,1],B:[1,1],C:[2,1]},groups:[{id:'host',title:'대상 호스트',nodes:['B','C']}],layers:{presentation:{kind:'badges'},annotations:[{id:'first',anchor:'B',heading:'첫 번째',detail:'서비스에서 얻은 정보'},{id:'second',anchor:'C',heading:'두 번째',detail:'다른 서비스로 이동'},{id:'third',anchor:'B',heading:'세 번째',detail:'같은 자산을 다시 확인'}],order:['first','second','third']}}));
+ execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg'),'--layers',p('layers')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8'));
+ assert.ok(elements.some(e=>e.id==='free-group-host'));
+ assert.equal(elements.filter(e=>e.id.startsWith('annotation-')&&e.type==='arrow').length,0);
+ assert.equal(elements.filter(e=>e.id.startsWith('order-edge-')).length,0);
+ for(const id of ['first','second','third']){
+  assert.ok(elements.some(e=>e.id==='ordinal-'+id+'-circle'));
+  assert.ok(elements.some(e=>e.id==='legend-ordinal-'+id+'-circle'));
+ }
+ const firstCenter=elements.find(e=>e.id==='ordinal-first-circle'),a=elements.find(e=>e.id==='B');
+ assert.ok(firstCenter.x+firstCenter.width/2>=a.x-24&&firstCenter.x+firstCenter.width/2<=a.x+a.width+24);
+ assert.ok(firstCenter.y+firstCenter.height/2>=a.y-24&&firstCenter.y+firstCenter.height/2<=a.y+24);
+ assert.ok(elements.some(e=>e.type==='text'&&e.text==='첫 번째'));
+ const annotations=readFileSync(p('layers/annotations.svg'),'utf8');
+ const order=readFileSync(p('layers/order.svg'),'utf8');
+ assert.match(annotations,/첫 번째/);
+ assert.doesNotMatch(order,/첫 번째/);
 });

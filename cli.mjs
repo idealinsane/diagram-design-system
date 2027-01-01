@@ -44,7 +44,7 @@ async function main() {
   if (
     (svgPath && !svgPath.endsWith('.svg')) ||
     (pngPath && !pngPath.endsWith('.png')) ||
-    (layerDir && (mode !== 'topology' || !svgPath))
+    (layerDir && (!['topology','free'].includes(mode) || !svgPath))
   )
     usage();
   const targets = [output, svgPath, pngPath, layerDir].filter(Boolean);

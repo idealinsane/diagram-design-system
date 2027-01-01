@@ -1,0 +1,8 @@
+flowchart LR
+Reader["독자"]:::icon_operator
+Desk["도서관 포털"]:::icon_server
+Catalog["도서 목록"]:::icon_server
+Notice["알림 서비스"]:::icon_mail
+Reader --> Desk
+Desk --> Catalog
+Catalog --> Notice

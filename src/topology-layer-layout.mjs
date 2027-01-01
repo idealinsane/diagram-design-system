@@ -51,11 +51,18 @@ export function getAssets(elements) {
   const names = new Map(
     elements.filter((t) => t.type === 'text' && t.id.startsWith('name-')).map((t) => [t.id.slice(5), t.text])
   );
+  const bound = new Map(
+    elements.filter((t) => t.type === 'text' && t.containerId).map((t) => [t.containerId, t.text])
+  );
   return elements
-    .filter((e) => e.type === 'rectangle' && e.groupIds?.includes('node-' + e.id) && names.has(e.id))
+    .filter(
+      (e) =>
+        e.type === 'rectangle' &&
+        ((e.groupIds?.includes('node-' + e.id) && names.has(e.id)) || bound.has(e.id))
+    )
     .map((e) => ({
       id: e.id,
-      label: names.get(e.id),
+      label: names.get(e.id) ?? bound.get(e.id),
       x: e.x,
       y: e.y,
       width: e.width,
@@ -67,9 +74,21 @@ export function getAssets(elements) {
 export function validateSpec(spec, assets) {
   const allowed = (x, keys) => isObject(x) && Object.keys(x).every((k) => keys.includes(k));
   ok(
-    allowed(spec, ['annotations', 'order', 'directionalLeaders', 'emphasis']),
-    'layers requires annotations and optional order, directionalLeaders, emphasis.'
+    allowed(spec, ['annotations', 'order', 'emphasis', 'presentation']),
+    'layers uses annotations and optional order, emphasis, presentation.'
   );
+  const presentation = spec.presentation ?? { kind: 'cards' };
+  ok(
+    isObject(presentation) && (presentation.kind === 'cards' || presentation.kind === 'badges'),
+    'layers.presentation must name kind "cards" or "badges".'
+  );
+  ok(
+    allowed(presentation, presentation.kind === 'badges' ? ['kind'] : ['kind', 'layout', 'directionalLeaders']),
+    'Unknown presentation setting for ' + presentation.kind + '.'
+  );
+  if (presentation.kind === 'cards') {
+    ok(presentation.layout === undefined || presentation.layout === 'chronological', 'Invalid card layout: ' + presentation.layout);
+  }
   const { annotations: a, order } = spec;
   ok(Array.isArray(a) && a.length >= 1 && a.length <= 40, '주석은 1~40개가 필요해.');
   const ids = new Set(),
@@ -99,15 +118,17 @@ export function validateSpec(spec, assets) {
         order.length === ids.size &&
         new Set(order).size === ids.size &&
         order.every((id) => ids.has(id)),
-      '사건 순서는 주석 ID를 하나씩 빠짐없이 지정해야 해.'
+      '분석 단계 순서는 주석 ID를 하나씩 빠짐없이 지정해야 해.'
     );
-  const { directionalLeaders = [], emphasis } = spec;
+  ok(presentation.kind !== 'badges' || order !== undefined, 'Badges presentation requires order.');
+  const directionalLeaders = presentation.kind === 'cards' ? (presentation.directionalLeaders ?? []) : [];
   ok(
     Array.isArray(directionalLeaders) &&
       new Set(directionalLeaders).size === directionalLeaders.length &&
       directionalLeaders.every((id) => ids.has(id)),
     'directionalLeaders must name distinct annotation IDs.'
   );
+  const { emphasis } = spec;
   if (emphasis !== undefined) {
     ok(
       allowed(emphasis, ['heading', 'color']) && ids.has(emphasis.heading),
@@ -199,6 +220,7 @@ function makeObstacles(elements, assets) {
     lines = [];
   const inside = new Set(assets.map((n) => 'node-' + n.id));
   for (const e of elements) {
+    if (e.id.startsWith('free-group-')) continue;
     const owner = e.groupIds?.find((g) => inside.has(g));
     if (owner && e.type !== 'text' && owner !== 'node-' + e.id) continue;
     if (e.points) for (const [p, q] of segments(abs(e))) lines.push({ id: e.id, rect: sides(p, q, 2) });
@@ -211,7 +233,7 @@ function makeObstacles(elements, assets) {
 // network caption over the anchor) can use side channels in the empty gutters.
 const band = (pts, pad = 2.5) => segments(pts).map(([a, b]) => sides(a, b, pad));
 const intersects = (a, b) => a.some((x) => b.some((y) => overlap(x, y)));
-function route(slots, obs, baseTop) {
+function route(slots, obs, baseTop, ignoreLines = false, allowCrossings = false) {
   const options = new Map(),
     tracks = Math.max(3, slots.length + 1);
   for (const t of slots) {
@@ -221,7 +243,7 @@ function route(slots, obs, baseTop) {
       rects = obs.boxes.filter((b) => b.id !== t.anchor).map((b) => b.rect);
     const rules = obs.lines.filter((l) => l.id.startsWith('line-'));
     const endY = py - 15,
-      lower = obs.lines.filter((l) => !l.id.startsWith('line-')).map((x) => x.rect),
+      lower = ignoreLines ? [] : obs.lines.filter((l) => !l.id.startsWith('line-')).map((x) => x.rect),
       avoid = rects.concat(lower);
     // Decorative zone dividers may be crossed perpendicularly, never followed.
     const clear = (path) =>
@@ -239,6 +261,9 @@ function route(slots, obs, baseTop) {
         );
     const paths = [],
       used = new Set();
+    const fan = clean([[t.x, t.guideY], [t.x, t.guideY + 20], t.pin]);
+    if (fan && fan.length === 3 && clear(fan))
+      paths.push({ path: fan, bands: band(fan, 3), cost: 24 + Math.abs(t.x - px) * 0.12 });
     for (const x of xs) {
       const turns = x === px ? [endY] : [endY, py - 9, py - 5, py - 24, py - 32];
       for (const y of turns) {
@@ -272,7 +297,7 @@ function route(slots, obs, baseTop) {
     if (++tries > 12000) return false;
     const t = queue[i];
     for (const cand of options.get(t.id)) {
-      if (done.some((p) => intersects(cand.bands, p.bands))) continue;
+      if (!allowCrossings && done.some((p) => intersects(cand.bands, p.bands))) continue;
       done.push(cand);
       t.leader = cand.path;
       if (select(i + 1)) return true;
@@ -340,9 +365,148 @@ function rail(slots, order, y) {
   }
   return { badges, arrows };
 }
-export function createLayout(scene, spec, measure) {
+
+const badgeRadius = 14;
+const legendBadgeRadius = 12.5;
+function badgeLayout(scene, spec, assets, measure) {
+  const annotations = new Map(spec.annotations.map((a) => [a.id, a]));
+  const ordered = spec.order.map((id, index) => ({ ...annotations.get(id), n: index + 1 }));
+  const assetById = new Map(assets.map((a) => [a.id, a]));
+  const sourceBounds = union(scene.elements.map(bounds));
+  const [left, top, right, bottom] = sourceBounds;
+  const obstacles = [];
+  for (const e of scene.elements) {
+    if (e.id.startsWith('free-group-')) continue;
+    if (e.points) continue;
+    if (!['rectangle', 'text', 'ellipse', 'diamond'].includes(e.type)) continue;
+    obstacles.push({ id: e.id, rect: bounds(e) });
+  }
+  const placed = [];
+  function candidates(a) {
+    const { x, y, width: w, height: h } = a;
+    const points = [];
+    const add = (cx, cy) => points.push([r2(cx), r2(cy)]);
+    for (let k = 0; k * (2 * badgeRadius + 3) <= w - 8; k++) add(x + 4 + k * (2 * badgeRadius + 3), y + 4);
+    for (let k = 1; k * (2 * badgeRadius + 3) <= h - 8; k++) add(x + 4, y + 4 + k * (2 * badgeRadius + 3));
+    add(x + w - 4, y + 4);
+    add(x + 4, y + h - 4);
+    add(x + w - 4, y + h - 4);
+    for (const off of [10, 22, 34, 48]) {
+      add(x + w / 2, y - off);
+      add(x - off, y + h / 2);
+      add(x + w + off, y + h / 2);
+      add(x + w / 2, y + h + off);
+    }
+    for (const [dx, dy] of [[-10, -10], [w + 10, -10], [-10, h + 10], [w + 10, h + 10], [-24, 4], [4, -24]]) add(x + dx, y + dy);
+    return points;
+  }
+  const rectAt = ([x, y], r) => [x - r - 2, y - r - 2, x + r + 2, y + r + 2];
+  const badges = [];
+  for (const a of ordered) {
+    const asset = assetById.get(a.anchor);
+    const own = scene.elements.filter((e) => !e.points && (e.id === asset.id || e.containerId === asset.id));
+    const ownIds = new Set(own.map((e) => e.id));
+    const ownRect = bounds(own.find((e) => e.id === asset.id));
+    const localObstacles = obstacles.filter((o) => !ownIds.has(o.id) && !(o.rect[0] >= ownRect[0] && o.rect[1] >= ownRect[1] && o.rect[2] <= ownRect[2] && o.rect[3] <= ownRect[3]));
+    const blocked = (rect) => placed.some((q) => overlap(rect, q)) || localObstacles.some((o) => overlap(rect, o.rect));
+    const options = candidates(asset);
+    let chosen = null;
+    for (const point of options) if (!blocked(rectAt(point, badgeRadius))) { chosen = point; break; }
+    if (!chosen) {
+      const score = (point) => {
+        const r = rectAt(point, badgeRadius);
+        return [...placed, ...localObstacles.map((o) => o.rect)].reduce((sum, q) => {
+          const w = Math.max(0, Math.min(r[2], q[2]) - Math.max(r[0], q[0]));
+          const h = Math.max(0, Math.min(r[3], q[3]) - Math.max(r[1], q[1]));
+          return sum + w * h;
+        }, 0);
+      };
+      chosen = options.slice().sort((p, q) => score(p) - score(q) || options.indexOf(p) - options.indexOf(q))[0];
+    }
+    placed.push(rectAt(chosen, badgeRadius));
+    badges.push({ id: a.id, n: a.n, anchor: a.anchor, x: chosen[0], y: chosen[1], r: badgeRadius, fontSize: 17 });
+  }
+  const sourceWidth = right - left;
+  const textOffset = 44;
+  const legendGap = 16;
+  const columnGap = 28;
+  function legendCandidate(kind) {
+    const side = kind === 'side';
+    const columns = kind === 'below-2' ? 2 : 1;
+    const available = Math.max(440, sourceWidth);
+    const legendWidth = side
+      ? Math.min(760, Math.max(520, sourceWidth * 0.62))
+      : kind === 'below-2'
+        ? Math.min(1500, available)
+        : Math.max(440, Math.min(760, sourceWidth));
+    const columnWidth = (legendWidth - columnGap * (columns - 1)) / columns;
+    const textMax = columnWidth - textOffset;
+    const legendLeft = side ? right + 32 : left;
+    const legendTop = side ? top : Math.ceil(bottom) + 30;
+    const items = ordered.map((a) => {
+      const heading = wrap(a.heading, theme.heading - 1.5, textMax, measure);
+      const detail = wrap(a.detail || '', theme.detail - 0.5, textMax, measure);
+      return { a, heading, detail, height: blockHeight(heading) + (detail.length ? theme.subGap + blockHeight(detail) : 0) };
+    });
+    const labels = [];
+    const legendBadges = [];
+    let cursorY = legendTop;
+    for (let rowStart = 0; rowStart < items.length; rowStart += columns) {
+      const row = items.slice(rowStart, rowStart + columns);
+      const rowHeight = Math.max(...row.map((item) => item.height));
+      for (const [column, item] of row.entries()) {
+        const x = legendLeft + column * (columnWidth + columnGap);
+        const { a, heading, detail } = item;
+        legendBadges.push({ id: a.id, n: a.n, x: x + 15, y: cursorY + heading[0].height / 2, r: legendBadgeRadius, fontSize: 15 });
+        for (const [part, lines] of [['heading', heading], ['detail', detail]]) {
+          let v = part === 'heading' ? cursorY : cursorY + blockHeight(heading) + theme.subGap;
+          for (const [index, line] of lines.entries()) {
+            labels.push({ ...line, id: a.id, anchor: a.anchor, part, index, x: x + textOffset + line.width / 2, y: v + line.height / 2 });
+            v += line.height + theme.leading;
+          }
+        }
+      }
+      cursorY += rowHeight + legendGap;
+    }
+    const legendBounds = [legendLeft, legendTop, legendLeft + legendWidth, cursorY - legendGap];
+    const rectangles = labels.map((t) => [t.x - t.width / 2, t.y - t.height / 2, t.x + t.width / 2, t.y + t.height / 2]);
+    const box = union([
+      sourceBounds,
+      legendBounds,
+      ...rectangles,
+      ...badges.map(({ x, y, r }) => [x - r, y - r, x + r, y + r]),
+      ...legendBadges.map(({ x, y, r }) => [x - r, y - r, x + r, y + r]),
+    ]);
+    const width = box[2] - box[0], height = box[3] - box[1];
+    // Two units of width have the same display cost as one unit of height
+    // on a landscape figure. Minimize the larger normalized side so the
+    // diagram fills the available frame instead of shrinking on a height cap.
+    const score = Math.max(width / 2, height);
+    return { kind, labels, legendBadges, legendBounds, rectangles, score, area: width * height };
+  }
+  // A wide diagram should stay wide when its numbered explanation is added.
+  // Prefer the arrangement with the largest readable scale, then the smaller one.
+  const candidate = ['below-1', 'below-2', 'side']
+    .map((kind) => legendCandidate(kind))
+    .sort((a, b) => a.score - b.score || a.area - b.area)[0];
+  const { labels, legendBadges, legendBounds, rectangles } = candidate;
+  for (const [i, r] of rectangles.entries()) ok(!rectangles.slice(i + 1).some((b) => overlap(r, b)), '주석 텍스트가 겹쳐.');
+  const view = frame([
+    sourceBounds,
+    ...rectangles,
+    ...badges.map(({ x, y, r }) => [x - r, y - r, x + r, y + r]),
+    ...legendBadges.map(({ x, y, r }) => [x - r, y - r, x + r, y + r]),
+    legendBounds,
+  ]);
+  const links = scene.elements.filter((e) => e.type === 'arrow').map((e) => ({ id: e.id, from: e.startBinding?.elementId, to: e.endBinding?.elementId, path: abs(e), head: e.endArrowhead }));
+  const boundaries = scene.elements.filter((e) => e.id.startsWith('line-') && e.type === 'line').map((e) => ({ id: e.id, path: abs(e) }));
+  return { schema: layerTag, style: 'badges', view, assets, links, boundaries, annotations: ordered.map((a) => ({ id: a.id, anchor: a.anchor, pin: [0, 0], x: 0, width: 0, directed: false })), labels, order: { badges, arrows: [], legendBadges } };
+}
+
+export function createLayout(scene, spec, measure, options = {}) {
   const assets = getAssets(scene.elements);
   validateSpec(spec, assets);
+  if ((spec.presentation?.kind ?? 'cards') === 'badges') return badgeLayout(scene, spec, assets, measure);
   const sourceBounds = union(scene.elements.map(bounds)),
     [left, top, right] = sourceBounds;
   const groups = new Map(assets.map((a) => [a.id, []]));
@@ -353,7 +517,7 @@ export function createLayout(scene, spec, measure) {
     groups.get(item.anchor).push(item);
   }
   const slots = [],
-    directed = new Set(spec.directionalLeaders ?? []);
+    directed = new Set(spec.presentation?.directionalLeaders ?? []);
   for (const a of assets) {
     const list = groups.get(a.id),
       m = list.length;
@@ -378,14 +542,36 @@ export function createLayout(scene, spec, measure) {
       });
     });
   }
-  slots.sort((a, b) => a.pin[0] - b.pin[0] || a.pin[1] - b.pin[1]);
-  const xs = pack(slots, left, right);
   const height = (t) => blockHeight(t.heading) + (t.detail.length ? theme.subGap + blockHeight(t.detail) : 0);
-  for (const [i, t] of slots.entries()) {
-    t.x = xs[i];
+  const placeChronological = () => {
+    const orderIndex = new Map(spec.order.map((id, i) => [id, i]));
+    slots.sort((a, b) => orderIndex.get(a.id) - orderIndex.get(b.id));
+    const total = slots.reduce((sum, t) => sum + t.w, 0) + theme.gap * (slots.length - 1);
+    let cursor = left + (right - left - total) / 2;
+    for (const t of slots) {
+      t.x = r2(cursor + t.w / 2);
+      cursor += t.w + theme.gap;
+    }
+  };
+  const placeAnchored = () => {
+    slots.sort((a, b) => a.pin[0] - b.pin[0] || a.pin[1] - b.pin[1]);
+    const xs = pack(slots, left, right);
+    for (const [i, t] of slots.entries()) t.x = xs[i];
+  };
+  const chronological = spec.presentation?.layout === 'chronological' && spec.order?.length;
+  if (chronological) placeChronological();
+  else placeAnchored();
+  for (const t of slots) {
     t.guideY = Math.floor(top) - 17 - (Math.max(3, slots.length + 1) - 1) * theme.wireGap - 14;
   }
-  route(slots, makeObstacles(scene.elements, assets), Math.floor(top));
+  try {
+    route(slots, makeObstacles(scene.elements, assets), Math.floor(top), options.free === true, chronological);
+  } catch (error) {
+    if (!chronological) throw error;
+    for (const t of slots) delete t.leader;
+    placeAnchored();
+    route(slots, makeObstacles(scene.elements, assets), Math.floor(top), options.free === true);
+  }
   const guideY = Math.min(Math.floor(top) - 17, ...slots.map((t) => t.leader[1][1])) - 14;
   const headY = guideY - 11 - Math.max(...slots.map(height));
   const labels = [];

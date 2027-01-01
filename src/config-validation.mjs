@@ -3,7 +3,7 @@ const allowed={
  hierarchy:['phases','main_path','hierarchy','spacing'],
  sequence:['messages','spacing','participant_groups'],
  topology:['columns','symbols','split','barrier','groups','dashed','steps','layers'],
- free:['positions','groups','dashed','emphasis','title','spacing'],
+ free:['positions','groups','dashed','emphasis','title','spacing','layers'],
  structure:['title','note','arrays','sizes','names','types','values'],
  timeline:['title','note','labels','unit','focus','overlap','origin','step'],
  memory:['title','note','target','abi','padding_label','platform']

@@ -69,7 +69,7 @@ codex plugin marketplace upgrade idealinsane-diagrams
 | [순서도 (Flow)](references/modes/flow.md) | 작업 절차와 조건에 따른 분기 |
 | [계층도 (Hierarchy)](references/modes/hierarchy.md) | 큰 단계와 하위 단계의 세부 흐름 |
 | [시퀀스 (Sequence)](references/modes/sequence.md) | 주체 간 요청·응답의 시간순 관계 |
-| [토폴로지 (Topology)](references/modes/topology.md) | 시스템 구성, 연결 관계와 사건 |
+| [토폴로지 (Topology)](references/modes/topology.md) | 시스템 구성, 연결 관계와 분석 단계 |
 | [자료구조 (Structure)](references/modes/structure.md) | 객체·필드·참조 관계 |
 | [타임라인 (Timeline)](references/modes/timeline.md) | 시간 구간과 동시 실행 |
 | [메모리 (Memory)](references/modes/memory.md) | 바이트 위치·크기·패딩 |

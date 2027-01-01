@@ -3,6 +3,7 @@ import mermaid from 'mermaid';
 import {convertToExcalidrawElements as convert,exportToSvg} from '@excalidraw/excalidraw';
 import {parseFree,routesFree,validateFreeRoutes,routeHits,snapNativeEndpoints} from './free-plan.mjs';
 import {placeBound,addLabelBackings} from './native-labels.mjs';
+import {exportTopology} from './topology-layers.js';
 const ink='#1e1e1e', colors={red:'#c92a2a',blue:'#1864ab'};
 const require=(v,m)=>{if(!v)throw Error(m);};
 const hit=(a,b)=>a.x<b.x+b.width&&b.x<a.x+a.width&&a.y<b.y+b.height&&b.y<a.y+a.height;
@@ -10,7 +11,7 @@ const points=e=>e.points.map(([x,y])=>[e.x+x,e.y+y]);
 const equalText=(a,b)=>a.replace(/\n/g,' ')===b;
 const style={roughness:0,fillStyle:'solid',strokeColor:ink,strokeWidth:1.6,backgroundColor:'#ffffff',roundness:null};
 
-export async function renderFree(source,config){
+export async function renderFree(source,config,options={}){
  await document.fonts.ready;
  const measureLabel=value=>Math.ceil(convert([{type:'text',id:'measure-edge',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].width);
  const measureLabelHeight=value=>Math.ceil(convert([{type:'text',id:'measure-edge-height',x:0,y:0,text:value,fontSize:14,fontFamily:6}],{regenerateIds:false})[0].height);
@@ -114,8 +115,13 @@ export async function renderFree(source,config){
  // and collision checks, then allow the bounded exception search.
  const routes=routesFree(graph,obstacles,prepareScene);
  const {scene,native,crossings}=prepared.get(routes);
+ const report={nodes:nodes.size,edges:edges.length,crossings,direction:graph.direction,sideExceptions:routes.filter(r=>r.sideChoice!==0).map(r=>r.id)};
+ if(config.layers!==undefined){
+  const out=await exportTopology(scene,config.layers,{...options,labelFontSize:14,labelPad:0,free:true});
+  return {svg:out.svg,scene:out.scene,layers:out.layers,report};
+ }
  const svg=await exportToSvg({elements:scene,files:{},appState:{viewBackgroundColor:'#ffffff',exportBackground:true},exportPadding:18,skipInliningFonts:true});
  document.getElementById('c').replaceChildren(svg);
  require(addLabelBackings(svg,native,14)===native.length,'Lost label background');
- return {svg:svg.outerHTML,scene:JSON.stringify({type:'excalidraw',version:2,source:'https://excalidraw.com',elements:scene,appState:{viewBackgroundColor:'#ffffff'},files:{}},null,2),report:{nodes:nodes.size,edges:edges.length,crossings,direction:graph.direction,sideExceptions:routes.filter(r=>r.sideChoice!==0).map(r=>r.id)}};
+ return {svg:svg.outerHTML,scene:JSON.stringify({type:'excalidraw',version:2,source:'https://excalidraw.com',elements:scene,appState:{viewBackgroundColor:'#ffffff'},files:{}},null,2),report};
 }
