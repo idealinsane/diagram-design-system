@@ -248,3 +248,21 @@ test('free group IDs cannot collide with node IDs',()=>{
  const cfg={positions:{G:[0,0],B:[1,0],C:[1,1]},groups:[{id:'h',title:'그룹',nodes:['B','C']}]};
  assert.throws(()=>parseFree(src,{...cfg,groups:[{id:'G',title:'충돌',nodes:['B','C']}]}),/Group ID conflicts/);
 });
+
+test('only list stacks without member connections use the tighter gap, including frame links',()=>{
+ const src='flowchart LR\nA["A"]\nB["B"]\nC["C"]\nD["D"]\nG --> D';
+ const cfg={positions:{A:[0,0],B:[0,1],C:[0,2],D:[2,0]},groups:[{id:'G',title:'List',nodes:['A','B','C'],layout:'stack'}]};
+ const gaps=g=>['A','B'].map((id,i)=>g.nodes.get(['B','C'][i]).y-g.nodes.get(id).y-g.nodes.get(id).height);
+ for(const spacing of ['compact','standard']){
+  const plan=source=>parseFree(source,{...cfg,spacing});
+  const list=plan(src);
+  assert.deepEqual(gaps(list),[16,16]);
+  assert.deepEqual(list.edges.map(e=>[e.from,e.to]),[["G","D"]]);
+  assert.deepEqual(gaps(plan(src+'\nA --> B')),[32,32]);
+  assert.deepEqual(gaps(plan(src+'\nC --> D')),[32,32]);
+  const labeled=plan(src+'\nA -->|condition| B');
+  assert.ok(gaps(labeled).every(g=>g>32));
+  const noEdge=plan(src.replace('G --> D',''));
+  assert.deepEqual(gaps(noEdge),[16,16]);
+ }
+});

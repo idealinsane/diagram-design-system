@@ -18,7 +18,7 @@ const grid = value => Array.isArray(value) && value.length===2 && value.every(v=
 // alignment, but derive spacing from shape dimensions and actual text width.
 // Standard spacing retains the existing grid as a minimum.
 const defaultLabelWidth=s=>Math.ceil([...s].reduce((w,c)=>w+(/[\u2e80-\uffff]/u.test(c)?14:c===' '?4:8),0));
-const BASE_GAP=32;
+const BASE_GAP=32,LIST_STACK_GAP=16;
 // A connection between horizontally disjoint outer visual units
 // has one shared label corridor, independent of its individual endpoint boxes.
 function horizontalCorridorPairs(nodes,groups,edges){
@@ -190,7 +190,10 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth,measure
    const peers=[...nodes.values()].filter(n=>n.row===members[0].row&&!isDiamond(n)&&!gs.some(h=>h.members.has(n.id)));
    if(peers.length)members[0].y=Math.max(...peers.map(n=>n.y))+42;
   }
-  const gap=Math.max(BASE_GAP,...edges.filter(e=>ids.has(e.from)&&ids.has(e.to)&&e.label).map(e=>labelRunGap(measureLabelHeight(e.label),e.directed)));
+  // A list whose items have no individual connections needs no arrow corridor.
+  // Group-frame links do not connect its individual items.
+  const memberConnected=edges.some(e=>ids.has(e.from)||ids.has(e.to));
+  const gap=Math.max(memberConnected?BASE_GAP:LIST_STACK_GAP,...edges.filter(e=>ids.has(e.from)&&ids.has(e.to)&&e.label).map(e=>labelRunGap(measureLabelHeight(e.label),e.directed)));
   for(let i=1;i<members.length;i++)members[i].y=members[i-1].y+members[i-1].height+gap;
  }
  // Half-grid steps let a decision center itself between two adjacent
