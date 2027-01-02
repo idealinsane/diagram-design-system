@@ -21,6 +21,21 @@ export async function renderFree(source,config,options={}){
   return t?.text===value&&b?.height===45&&t.width<=144&&t.height<=33;
  };
  const graph=parseFree(source,config,{measureLabel,measureLabelHeight,fitsStackLine}),{nodes,edges,groups,title}=graph;
+ // Group IDs can be edge endpoints. Resolve them to the rendered frame
+ // after layout, when the frame bounds are known, and add a virtual
+ // endpoint for routing without rendering it as another node.
+ const groupById=new Map(groups.map(g=>[g.id,g]));
+ for(const e of edges)for(const key of ['from','to']){
+  const g=groupById.get(e[key]); if(!g)continue;
+  const id='free-group-'+g.id;
+  if(!nodes.has(id)){
+   const members=g.nodes.map(n=>nodes.get(n));
+   nodes.set(id,{id,virtual:true,type:'rectangle',label:g.title,x:g.x,y:g.y,width:g.width,height:g.height,
+    col:(Math.min(...members.map(n=>n.col))+Math.max(...members.map(n=>n.col)))/2,
+    row:(Math.min(...members.map(n=>n.row))+Math.max(...members.map(n=>n.row)))/2});
+  }
+  e[key]=id;
+ }
  mermaid.initialize({startOnLoad:false,securityLevel:'strict'});await mermaid.parse(source);
  const skeleton=[],obstacles=[],texts=new Map();
  const measure=(value,size=17)=>convert([{type:'text',id:'width-probe',x:0,y:0,text:value,fontSize:size,fontFamily:6}],{regenerateIds:false})[0];
@@ -30,6 +45,7 @@ export async function renderFree(source,config,options={}){
   return t&&t.text===label&&t.width<=n.width-12&&t.height<=n.height-12&&diamondLabelFits(t,box(n))?t.width:Infinity;
  };
  for(const n of nodes.values()){
+  if(n.virtual)continue;
   const words=n.label.split(/\s+/u),normalized=words.join(' ');
   const candidates=[normalized,...words.slice(1).map((_,i)=>words.slice(0,i+1).join(' ')+'\n'+words.slice(i+1).join(' '))];
   const scored=candidates.map((s,i)=>({s,i,w:fits(n,s)})).filter(x=>Number.isFinite(x.w));
@@ -54,7 +70,7 @@ export async function renderFree(source,config,options={}){
   const width=Math.max(...items.map(n=>n.x+n.width))-x;
   addHeading('free-diagram-title',title,x,y,width);
  }
- for(const n of nodes.values())skeleton.push({...box(n),label:{text:texts.get(n.id),fontSize:18,fontFamily:6,strokeColor:ink}});
+ for(const n of nodes.values())if(!n.virtual)skeleton.push({...box(n),label:{text:texts.get(n.id),fontSize:18,fontFamily:6,strokeColor:ink}});
  const prepared=new WeakMap();
  function prepareScene(routes){
   const candidateSkeleton=structuredClone(skeleton);
@@ -64,12 +80,13 @@ export async function renderFree(source,config,options={}){
   }
   const scene=convert(candidateSkeleton,{regenerateIds:false}),by=new Map(scene.map(e=>[e.id,e]));
   require(scene.length===by.size,'Duplicate scene element ID');
-  const boxes=[...nodes.keys()].map(id=>by.get(id)),arrows=routes.map(r=>by.get(r.id));
+  const boxes=[...nodes.values()].filter(n=>!n.virtual).map(n=>by.get(n.id)),arrows=routes.map(r=>by.get(r.id));
   require(boxes.every(b=>b&&b.width===nodes.get(b.id).width&&b.height===nodes.get(b.id).height&&b.type===nodes.get(b.id).type),'Node changed size');
   snapNativeEndpoints(arrows,routes);
   const native=scene.filter(e=>e.type==='text'&&by.get(e.containerId)?.type==='arrow');
   require(native.length===edges.filter(e=>e.label).length,'Lost arrow label');
   for(const n of nodes.values()){
+   if(n.virtual)continue;
    const t=scene.find(e=>e.type==='text'&&e.containerId===n.id);
    require(t?.text===texts.get(n.id)&&equalText(t.text,n.label.replace(/\s+/gu,' '))&&diamondLabelFits(t,by.get(n.id)),'Node label changed: '+n.id);
   }
@@ -115,7 +132,7 @@ export async function renderFree(source,config,options={}){
  // and collision checks, then allow the bounded exception search.
  const routes=routesFree(graph,obstacles,prepareScene);
  const {scene,native,crossings}=prepared.get(routes);
- const report={nodes:nodes.size,edges:edges.length,crossings,direction:graph.direction,sideExceptions:routes.filter(r=>r.sideChoice!==0).map(r=>r.id)};
+ const report={nodes:[...nodes.values()].filter(n=>!n.virtual).length,edges:edges.length,crossings,direction:graph.direction,sideExceptions:routes.filter(r=>r.sideChoice!==0).map(r=>r.id)};
  if(config.layers!==undefined){
   const out=await exportTopology(scene,config.layers,{...options,labelFontSize:14,labelPad:0,free:true});
   return {svg:out.svg,scene:out.scene,layers:out.layers,report};

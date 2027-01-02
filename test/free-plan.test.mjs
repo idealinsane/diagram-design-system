@@ -243,3 +243,8 @@ test('stack is explicit, rectangular, one-column and a leaf group',()=>{
  assert.throws(()=>parseFree(src,{...config,positions:{...config.positions,B:[1,1]},groups:[{...g,layout:'stack'}]}),/Stack must contain rectangles/);
  assert.throws(()=>parseFree(src,{...config,groups:[{...g,nodes:['A','B','C'],layout:'stack'},{...g,id:'inner'}]}),/Stack must be a leaf group/);
 });
+test('free group IDs cannot collide with node IDs',()=>{
+ const src='flowchart LR\nG[\"노드\"]\nB[\"가설\"]\nC[\"대안\"]\nG --> h';
+ const cfg={positions:{G:[0,0],B:[1,0],C:[1,1]},groups:[{id:'h',title:'그룹',nodes:['B','C']}]};
+ assert.throws(()=>parseFree(src,{...cfg,groups:[{id:'G',title:'충돌',nodes:['B','C']}]}),/Group ID conflicts/);
+});
