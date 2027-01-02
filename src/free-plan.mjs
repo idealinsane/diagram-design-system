@@ -286,6 +286,9 @@ function rankedSideOptions(g,e,forwardOut,forwardIn,decisionAux){
    // prefer the source-side vertex toward the target, then alternate exits.
    if(transverse)preferred.push([toward[0],'bottom']);
    preferred.push(['top','bottom'],['left','bottom'],['right','bottom'],['bottom','bottom']);
+  }else if(isDiamond(a)){
+   preferred.push(['left','bottom']);
+   preferred.push([aux[0],aux[0]],[aux[1],aux[1]]);
   }else if(!isDiamond(a)&&transverse&&g.groups?.length){
    preferred.push(['left','bottom']);
    preferred.push([aux[0],aux[0]],[aux[1],aux[1]]);
