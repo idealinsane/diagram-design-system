@@ -156,7 +156,7 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth,measure
  const groupIds=new Set(gs.map(g=>g.id));
  require(edges.every(e=>(nodes.has(e.from)||groupIds.has(e.from))&&(nodes.has(e.to)||groupIds.has(e.to))&&e.from!==e.to),'Missing endpoint or unsupported self-link');
  const nodeEdges=edges.filter(e=>nodes.has(e.from)&&nodes.has(e.to));
- validateDecisionBranches([...nodes.values()].filter(isDiamond).map(n=>n.id),nodeEdges);
+ validateDecisionBranches([...nodes.values()].filter(isDiamond).map(n=>n.id),edges);
  const subset=(a,b)=>[...a.members].every(id=>b.members.has(id));
  for(const a of gs)for(const b of gs)if(a!==b){
   require(!(subset(a,b)&&subset(b,a)),'Groups must not duplicate the same members');
@@ -286,6 +286,9 @@ function rankedSideOptions(g,e,forwardOut,forwardIn,decisionAux){
    // prefer the source-side vertex toward the target, then alternate exits.
    if(transverse)preferred.push([toward[0],'bottom']);
    preferred.push(['top','bottom'],['left','bottom'],['right','bottom'],['bottom','bottom']);
+  }else if(!isDiamond(a)&&transverse&&g.groups?.length){
+   preferred.push(['left','bottom']);
+   preferred.push([aux[0],aux[0]],[aux[1],aux[1]]);
   }else{
    if(transverse)preferred.push(toward);
    preferred.push([aux[0],aux[0]],[aux[1],aux[1]]);
@@ -298,19 +301,65 @@ function rankedSideOptions(g,e,forwardOut,forwardIn,decisionAux){
  return [...unique.values()];
 }
 const uniqueSorted = arr=>[...new Set(arr)].sort((a,b)=>a-b);
+function straightPorts(g,edges,sides,slots){
+ const horizontal=g.direction==='LR';
+ const opposite=(a,b)=>horizontal
+  ? (a==='left'&&b==='right')||(a==='right'&&b==='left')
+  : (a==='top'&&b==='bottom')||(a==='bottom'&&b==='top');
+ const eligible=edges.map((e,i)=>{
+  const [s,t]=sides[i];
+  if(!opposite(s,t))return null;
+  const a=g.nodes.get(e.from),b=g.nodes.get(e.to);
+  if(!a||!b||a.type!=='rectangle'||b.type!=='rectangle')return null;
+  if((slots.get(e.from+':'+s)?.length??0)!==1||(slots.get(e.to+':'+t)?.length??0)!==1)return null;
+  return {e,s,t};
+ }).filter(Boolean);
+ if(!eligible.length)return new Map();
+ const parent=new Map(eligible.map(x=>[x.e.id,x.e.id]));
+ const find=id=>{while(parent.get(id)!==id){parent.set(id,parent.get(parent.get(id)));id=parent.get(id);}return id;};
+ const union=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent.set(b,a);};
+ const inc=new Map();
+ for(const x of eligible)for(const [id,side] of [[x.e.from,x.s],[x.e.to,x.t]])inc.set(id,[...(inc.get(id)??[]),{id:x.e.id,side}]);
+ for(const list of inc.values()){
+  const a=list.find(x=>horizontal?x.side==='left':x.side==='top');
+  const b=list.find(x=>horizontal?x.side==='right':x.side==='bottom');
+  if(a&&b&&a.id!==b.id)union(a.id,b.id);
+ }
+ const comps=new Map();
+ for(const x of eligible){const r=find(x.e.id);if(!comps.has(r))comps.set(r,[]);comps.get(r).push(x);}
+ const out=new Map();
+ for(const items of comps.values()){
+  const ids=new Set();for(const x of items){ids.add(x.e.from);ids.add(x.e.to);}
+  const boxes=[...ids].map(id=>g.nodes.get(id));
+  const lo=horizontal?Math.max(...boxes.map(b=>b.y)):Math.max(...boxes.map(b=>b.x));
+  const hi=horizontal?Math.min(...boxes.map(b=>b.y+b.height)):Math.min(...boxes.map(b=>b.x+b.width));
+  if(hi-lo<=0.5)continue;
+  const real=boxes.filter(b=>!b.virtual);
+  let coord;
+  if(real.length){
+   const centers=real.map(b=>horizontal?b.y+b.height/2:b.x+b.width/2);
+   if(centers.some(c=>Math.abs(c-centers[0])>.51)||centers[0]<lo-.01||centers[0]>hi+.01)continue;
+   coord=centers[0];
+  }else coord=(lo+hi)/2;
+  for(const x of items){out.set(x.e.id+':start',coord);out.set(x.e.id+':end',coord);}
+ }
+ return out;
+}
 function attemptRoutes(g,obstacles,options,choices,policy){
  // Port counts and offsets depend on the complete assignment; a fallback
  // must recompute all ports rather than move one endpoint after routing.
  const boxes=[...g.nodes.values()].filter(n=>!n.virtual),slots=new Map();
  const edges=g.edges.map((e,i)=>({...e,sideChoice:choices[i]}));
+ const sides=options.map((list,i)=>list[choices[i]]);
  for(const [i,e] of edges.entries()){
   const a=g.nodes.get(e.from),b=g.nodes.get(e.to);
-  const [s,t]=options[i][choices[i]];
+  const [s,t]=sides[i];
   for(const [n,other,side,k] of [[a,b,s,'start'],[b,a,t,'end']]){
    const key=n.id+':'+side,slot=slots.get(key)??[];
    slot.push({n,other,side,k,e});slots.set(key,slot);
   }
  }
+ const straight=straightPorts(g,edges,sides,slots);
  for(const slot of slots.values()){
   const h=['left','right'].includes(slot[0].side);
   slot.sort((a,b)=>(h?a.other.row-b.other.row:a.other.col-b.other.col)||a.e.id.localeCompare(b.e.id,'en'));
@@ -329,7 +378,9 @@ function attemptRoutes(g,obstacles,options,choices,policy){
   policy.changed ||= anchor!==(slot.length-1)/2;
   const step=Math.min(g.portSpacing??20,dimension/(slot.length+1),(dimension/2-6)/Math.max(1,anchor,slot.length-1-anchor));
   slot.forEach(({n,side,k,e},i)=>{
-   e[k]=endpoint(n,side,(i-anchor)*step);
+   const coord=straight.get(e.id+':'+k);
+   const offset=coord===undefined?(i-anchor)*step:coord-(h?n.y+n.height/2:n.x+n.width/2);
+   e[k]=endpoint(n,side,offset);
    e[k+'Side']=side;
   });
  }
@@ -343,8 +394,21 @@ function attemptRoutes(g,obstacles,options,choices,policy){
   for(const x of uniqueSorted([...cx,(p1[0]+q1[0])/2]))inner.push([p1,[x,p1[1]],[x,q1[1]],q1]);
   for(const y of uniqueSorted([...cy,(p1[1]+q1[1])/2]))inner.push([p1,[p1[0],y],[q1[0],y],q1]);
   const own=[g.nodes.get(e.from),g.nodes.get(e.to)];
-  const candidates=inner.filter(path=>!own.some(n=>isDiamond(n)?diamondInteriorHit(path,n):routeHits(path,n,1)))
+  const groupBlockers=(g.groups??[]).map(gr=>({id:'avoid-'+gr.id,frameId:'free-group-'+gr.id,x:gr.x,y:gr.y,width:gr.width,height:gr.height,contains:new Set(gr.nodes)}));
+  const allows=(grp,edge)=>grp.contains.has(edge.from)||grp.contains.has(edge.to)||edge.from===grp.frameId||edge.to===grp.frameId;
+  const blockedFrames=groupBlockers.filter(grp=>!allows(grp,e));
+  const legal=inner.filter(path=>!own.some(n=>isDiamond(n)?diamondInteriorHit(path,n):routeHits(path,n,1)))
     .map(path=>tidy([p,...path,q])).filter(path=>!boxes.some(n=>!own.includes(n)&&routeHits(path,n,4))&&!obstacles.some(n=>routeHits(path,n,4)));
+  let candidates=legal.filter(path=>!blockedFrames.some(n=>routeHits(path,n,4)));
+  if(!candidates.length&&blockedFrames.length){
+   const xs=uniqueSorted([...cx,...blockedFrames.flatMap(f=>[f.x-28,f.x+f.width+28]),(p1[0]+q1[0])/2]);
+   const ys=uniqueSorted([...cy,...blockedFrames.flatMap(f=>[f.y-28,f.y+f.height+28]),(p1[1]+q1[1])/2]);
+   const extra=[];
+   for(const x of xs)for(const y of ys)extra.push([p1,[p1[0],y],[x,y],[x,q1[1]],q1]);
+   candidates=extra.filter(path=>!own.some(n=>isDiamond(n)?diamondInteriorHit(path,n):routeHits(path,n,1)))
+    .map(path=>tidy([p,...path,q])).filter(path=>!boxes.some(n=>!own.includes(n)&&routeHits(path,n,4))&&!obstacles.some(n=>routeHits(path,n,4))&&!blockedFrames.some(n=>routeHits(path,n,4)));
+  }
+  if(!candidates.length)candidates=legal;
   require(candidates.length,'No unobstructed route: '+e.id);
   return {...e,candidates,initial:candidates[0]};
  });
@@ -471,6 +535,6 @@ export function validateFreeRoutes(routes,g,obstacles=[]){
   for(const q of routes.slice(i+1)){const m=relation(p,tidy(q.pts));require(!m.overlap&&!m.touch,'Ambiguous edge overlap: '+r.id+' / '+q.id);}
  }
  const arrows=routes.map(r=>({id:r.id,x:0,y:0,points:r.pts,startBinding:{elementId:r.from},endBinding:{elementId:r.to}}));
- require(!checkCenteredPorts(arrows,allBoxes).offCenter.length,'Single connection is not centered');
+ require(!checkCenteredPorts(arrows,boxes).offCenter.length,'Single connection is not centered');
  return routes.reduce((sum,r,i)=>sum+routes.slice(i+1).reduce((n,q)=>n+relation(tidy(r.pts),tidy(q.pts)).crossing,0),0);
 }
