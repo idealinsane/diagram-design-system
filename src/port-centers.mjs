@@ -32,7 +32,8 @@ export function centerSinglePorts(plans,boxes){
 export function checkCenteredPorts(arrows,boxes){
  const map=new Map(boxes.map(b=>[b.id,b])), groups=new Map();
  for(const a of arrows)for(const [n,b,i] of [['start',a.startBinding,0],['end',a.endBinding,a.points.length-1]]){
-  const box=map.get(b.elementId),p=a.points[i],near=a.points[i===0?1:i-1],v=portOn([a.x+p[0],a.y+p[1]],box,EPS,[a.x+near[0],a.y+near[1]]),key=box.id+':'+v.side;
+  const box=map.get(b.elementId);if(!box)continue;
+  const p=a.points[i],near=a.points[i===0?1:i-1],v=portOn([a.x+p[0],a.y+p[1]],box,EPS,[a.x+near[0],a.y+near[1]]),key=box.id+':'+v.side;
   groups.set(key,[...(groups.get(key)||[]),{arrow:a.id,endpoint:n,node:box.id,side:v.side,offset:v.offset}]);
  }
  const all=[...groups.values()], singles=all.filter(x=>x.length===1).flat();

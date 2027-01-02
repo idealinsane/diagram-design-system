@@ -200,6 +200,10 @@ test('free CLI routes arrows to group frames without targeting inner nodes',t=>{
  assert.equal(elements.some(e=>e.id==='G'),false);
  assert.equal(arrows[0].endBinding.elementId,'free-group-G');
  assert.equal(arrows[1].startBinding.elementId,'free-group-G');
+ for(const a of arrows){
+  const ys=a.points.map(([,y])=>Math.round(a.y+y));
+  assert.equal(new Set(ys).size,1,'group-frame handoff should stay on one straight lane');
+ }
  for(const [a,side] of [[arrows[0],'end'],[arrows[1],'start']]){
   const pt=a.points[side==='end'?a.points.length-1:0];
   const x=a.x+pt[0],y=a.y+pt[1];
