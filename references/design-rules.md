@@ -4,13 +4,13 @@
 
 | 독자가 확인할 것 | 모드와 상세 규칙 | 적용할 L2 기능 |
 | --- | --- | --- |
-| 절차의 주 경로와 대안 | [flow](modes/flow.md) | [F1](features/nodes.md) · [F2](features/branches.md) · [F3](features/labels.md) · [F8](features/emphasis.md) |
+| 절차의 주 경로와 대안 | [flow](modes/flow.md) | [F1](features/nodes.md) · [F2](features/branches.md) · [F3](features/labels.md) · [F8](features/emphasis.md) · [F9](features/routing.md) |
 | 단계와 하위 그룹 안의 경로 | [hierarchy](modes/hierarchy.md) | [F1](features/nodes.md) · [F2](features/branches.md) · [F3](features/labels.md) |
 | 누가 누구에게 어떤 순서로 메시지를 보내는가 | [sequence](modes/sequence.md) | [F3](features/labels.md) · [F4](features/participants.md) |
 | 주체·자산·경계와 실제 연결, 그 위의 분석 단계 | [topology](modes/topology.md) | [F1](features/nodes.md) · [F3](features/labels.md) · [F4](features/participants.md) · [F8](features/emphasis.md) |
 | 어느 필드가 어떤 객체를 가리키는가 | [structure](modes/structure.md) | [F5](features/fields.md) · [F6](features/cells.md) |
 | 구간의 길이와 동시 실행 | [timeline](modes/timeline.md) | [F6](features/cells.md) · [F7](features/scale.md) · [F8](features/emphasis.md) |
-| 정형 유형에 맞지 않는 복합 개념·관계·비교·공간 배치 | [free](modes/free.md) | [F1](features/nodes.md) · [F3](features/labels.md) · [F8](features/emphasis.md) |
+| 정형 유형에 맞지 않는 복합 개념·관계·비교·공간 배치 | [free](modes/free.md) | [F1](features/nodes.md) · [F3](features/labels.md) · [F8](features/emphasis.md) · [F9](features/routing.md) |
 | 바이트 위치·크기·패딩 | [memory](modes/memory.md) | [F5](features/fields.md) · [F6](features/cells.md) · [F7](features/scale.md) |
 
 **적용 순서:** [L1](common.md)은 항상 적용한다. [L2](#l2-기능별-공통-규칙)는 표에 연결된 기능을 조합한다. [L3](#l3-다이어그램별-규칙)는 선택한 모드의 입력 형식·제약·추가 검사만 정한다. F8이 있어도 강조가 필수인 것은 아니다. 하위 규칙은 상위 원칙을 취소하지 않는다. 지침은 작성자의 의미·구조·입력 판단을 위한 것이며 렌더링 알고리즘은 코드가 담당한다. 기존 모드로 표현하기 어려우면 free에서 필요한 관계와 배치를 설계한다. 그래도 보존할 수 없는 정보는 알린다.
@@ -31,6 +31,7 @@
 - [F6 데이터 셀과 제목](features/cells.md)
 - [F7 비례 축](features/scale.md)
 - [F8 강조 대상](features/emphasis.md)
+- [F9 화살표 경로와 컨테이너](features/routing.md)
 
 ## L3 다이어그램별 규칙
 

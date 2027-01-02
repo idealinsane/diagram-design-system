@@ -9,9 +9,9 @@ const read = (name) => readFileSync(join(root, name), 'utf8');
 const index = 'references/design-rules.md';
 // Preserve the documented rule composition for every supported mode.
 const modes = {
-  flow: [1, 2, 3, 8], hierarchy: [1, 2, 3], sequence: [3, 4],
+  flow: [1, 2, 3, 8, 9], hierarchy: [1, 2, 3], sequence: [3, 4],
   topology: [1, 3, 4, 8], structure: [5, 6], timeline: [6, 7, 8],
-  free: [1, 3, 8], memory: [5, 6, 7],
+  free: [1, 3, 8, 9], memory: [5, 6, 7],
 };
 
 test('rule index selects one mode document and all required feature documents', () => {
@@ -20,12 +20,12 @@ test('rule index selects one mode document and all required feature documents', 
   assert.deepEqual(rows.map((row) => row[1]).sort(), Object.keys(modes).sort());
   assert.deepEqual(readdirSync(join(root, 'references/modes')).sort(), Object.keys(modes).map((mode) => mode + '.md').sort());
   assert.match(read('references/common.md'), /^# L1 /);
-  assert(!/^### (F[1-8]|flow|hierarchy|sequence|topology|structure|timeline|memory|free)\b/m.test(text));
+  assert(!/^### (F[1-9]|flow|hierarchy|sequence|topology|structure|timeline|memory|free)\b/m.test(text));
   const features = new Map();
   for (const [, mode, path, refs] of rows) {
     assert.equal(mode, path);
     assert.match(read('references/modes/' + mode + '.md'), new RegExp('^# ' + mode + '\\n'));
-    const links = [...refs.matchAll(/\[F([1-8])\]\((features\/[\w-]+\.md)\)/g)];
+    const links = [...refs.matchAll(/\[F([1-9])\]\((features\/[\w-]+\.md)\)/g)];
     assert.deepEqual(links.map((link) => Number(link[1])), modes[mode]);
     for (const [, id, file] of links) {
       assert.match(read('references/' + file), new RegExp('^# F' + id + ' '));
@@ -33,7 +33,7 @@ test('rule index selects one mode document and all required feature documents', 
       features.set(id, file);
     }
   }
-  assert.equal(features.size, 8);
+  assert.equal(features.size, 9);
   assert.deepEqual(readdirSync(join(root, 'references/features')).sort(), [...features.values()].map((file) => file.split('/').pop()).sort());
 });
 
