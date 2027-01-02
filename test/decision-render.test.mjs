@@ -40,6 +40,32 @@ for(const mode of ['free','flow','hierarchy']){
  });
 }
 
+// Exercise the authoring rule's actual example in every mode that supports
+// explicit decisions. Outcome labels must not trigger automatic diamonds.
+const outcomeSource=readFileSync(new URL('../references/features/nodes.md',import.meta.url),'utf8').match(/```text\n([\s\S]+?)\n```/)[1];
+for(const mode of ['flow','hierarchy','free']){
+ test(mode+': documented direct operation outcomes retain rectangle and bound result labels',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'dds-operation-outcomes-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const p=n=>join(dir,n);
+  const nodes=['A','B','C','D'];
+  const cfg=mode==='free'?{positions:{A:[0,0],B:[1,0],C:[1,1],D:[2,0]}}:mode==='flow'?{main:['A','B','D']}:{phases:[{id:'p',name:'파일 처리',nodes}],main_path:['A','B','D'],hierarchy:{p:nodes}};
+  writeFileSync(p('source.mmd'),outcomeSource);
+  writeFileSync(p('config.json'),JSON.stringify({...cfg,spacing:'compact'}));
+  execFileSync(process.execPath,[cli,mode,p('source.mmd'),p('config.json'),p('valid.excalidraw'),'--svg',p('valid.svg')],{stdio:'pipe'});
+  const {elements}=JSON.parse(readFileSync(p('valid.excalidraw'),'utf8')),by=new Map(elements.map(e=>[e.id,e]));
+  assert.ok(nodes.every(id=>by.get(id)?.type==='rectangle'));
+  assert.ok(!elements.some(e=>e.type==='diamond'));
+  const arrows=elements.filter(e=>e.type==='arrow'&&e.startBinding&&e.endBinding);
+  assert.deepEqual(arrows.map(a=>a.startBinding.elementId+'->'+a.endBinding.elementId).sort(),['A->B','A->C','B->D','C->D']);
+  for(const [to,result] of [['B','성공'],['C','실패']]){
+   const a=arrows.find(e=>e.startBinding.elementId==='A'&&e.endBinding.elementId===to);
+   const label=elements.find(e=>e.type==='text'&&e.containerId===a.id);
+   assert.equal(label.text,result);assert.equal(a.endArrowhead,'arrow');
+   assert.ok(a.boundElements.some(e=>e.id===label.id));
+   assert.match(readFileSync(p('valid.svg'),'utf8'),new RegExp(result));
+  }
+ });
+}
+
 test('flow compact: decision branches use right and bottom vertices, merge preserves the main arrival',t=>{
  const dir=mkdtempSync(join(tmpdir(),'dds-lr-flow-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const p=name=>join(dir,name);
