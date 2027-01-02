@@ -143,8 +143,6 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth,measure
   edges.push({id:'free-edge-'+edges.length,from:m[1],to:m[4],directed:m[2]==='-->',label:m[3]??''});
  }
  require(nodes.size>0&&nodes.size<=40&&edges.length<=64,'Free size limit: 1–40 nodes and 0–64 edges');
- require(edges.every(e=>nodes.has(e.from)&&nodes.has(e.to)&&e.from!==e.to),'Missing endpoint or unsupported self-link');
- validateDecisionBranches([...nodes.values()].filter(isDiamond).map(n=>n.id),edges);
  require(object(config.positions)&&Object.keys(config.positions).length===nodes.size&&Object.keys(config.positions).every(id=>nodes.has(id)&&grid(config.positions[id])),'Specify one [column,row] position for every declared node (0–16, whole or half steps)');
  const groups=config.groups??[];
  require(Array.isArray(groups)&&groups.length<=20,'Invalid groups');
@@ -154,6 +152,11 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth,measure
   return {...g,members:new Set(g.nodes)};
  });
  require(new Set(gs.map(g=>g.id)).size===gs.length,'Repeated group ID');
+ require(gs.every(g=>!nodes.has(g.id)),'Group ID conflicts with node ID.');
+ const groupIds=new Set(gs.map(g=>g.id));
+ require(edges.every(e=>(nodes.has(e.from)||groupIds.has(e.from))&&(nodes.has(e.to)||groupIds.has(e.to))&&e.from!==e.to),'Missing endpoint or unsupported self-link');
+ const nodeEdges=edges.filter(e=>nodes.has(e.from)&&nodes.has(e.to));
+ validateDecisionBranches([...nodes.values()].filter(isDiamond).map(n=>n.id),nodeEdges);
  const subset=(a,b)=>[...a.members].every(id=>b.members.has(id));
  for(const a of gs)for(const b of gs)if(a!==b){
   require(!(subset(a,b)&&subset(b,a)),'Groups must not duplicate the same members');
@@ -176,7 +179,7 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth,measure
  }
  // Preserve standard-grid input validity before label-driven expansion.
  if(config.spacing!=='compact')checkNodeClearance(nodes);
- if(config.spacing==='compact'||edges.some(e=>e.label))arrangeCompact(nodes,edges,config.groups,direction,measureLabel,measureLabelHeight,config.spacing!=='compact');
+ if(config.spacing==='compact'||nodeEdges.some(e=>e.label))arrangeCompact(nodes,nodeEdges,config.groups,direction,measureLabel,measureLabelHeight,config.spacing!=='compact');
  // An explicit leaf stack is an independent vertical layout. Only
  // align its outer frame with ungrouped rectangular peers on its anchor
  // rank; nested groups preserve their own enclosing layout.
@@ -217,7 +220,7 @@ export function parseFree(source, config,{measureLabel=defaultLabelWidth,measure
  for(const a of gs)for(const b of gs)if(a!==b&&!subset(a,b)&&!subset(b,a))require(!intersects(a,b),'Group frames overlap: '+a.id+' / '+b.id);
  if(config.title!==undefined)require(clean(config.title),'Invalid title');
  const outerBounds=u=>u.id?gs.find(g=>g.id===u.id):u.items[0];
- const labelCorridors=new Map(horizontalCorridorPairs(nodes,gs,edges).map(({edge,left,right})=>{
+ const labelCorridors=new Map(horizontalCorridorPairs(nodes,gs,nodeEdges).map(({edge,left,right})=>{
   const l=outerBounds(left),r=outerBounds(right),low=l.x+l.width,high=r.x;
   require(high>low,'Group label corridor is blocked: '+edge.id);
   return [edge.id,{low,high,center:(low+high)/2}];
@@ -298,7 +301,7 @@ const uniqueSorted = arr=>[...new Set(arr)].sort((a,b)=>a-b);
 function attemptRoutes(g,obstacles,options,choices,policy){
  // Port counts and offsets depend on the complete assignment; a fallback
  // must recompute all ports rather than move one endpoint after routing.
- const boxes=[...g.nodes.values()],slots=new Map();
+ const boxes=[...g.nodes.values()].filter(n=>!n.virtual),slots=new Map();
  const edges=g.edges.map((e,i)=>({...e,sideChoice:choices[i]}));
  for(const [i,e] of edges.entries()){
   const a=g.nodes.get(e.from),b=g.nodes.get(e.to);
@@ -453,7 +456,7 @@ export function routesFree(g,obstacles=[],validateCandidate){
  fail('No valid route assignment after '+attempts+' attempts: '+(firstError?.message??'unknown conflict'));
 }
 export function validateFreeRoutes(routes,g,obstacles=[]){
- const boxes=[...g.nodes.values()];
+ const allBoxes=[...g.nodes.values()],boxes=allBoxes.filter(n=>!n.virtual);
  for(const [i,r] of routes.entries()){
   const p=tidy(r.pts), own=[r.from,r.to];
   require(p.length>=2&&segments(p).every(([[a,b],[x,y]])=>a===x||b===y),'Non-orthogonal route: '+r.id);
@@ -468,6 +471,6 @@ export function validateFreeRoutes(routes,g,obstacles=[]){
   for(const q of routes.slice(i+1)){const m=relation(p,tidy(q.pts));require(!m.overlap&&!m.touch,'Ambiguous edge overlap: '+r.id+' / '+q.id);}
  }
  const arrows=routes.map(r=>({id:r.id,x:0,y:0,points:r.pts,startBinding:{elementId:r.from},endBinding:{elementId:r.to}}));
- require(!checkCenteredPorts(arrows,boxes).offCenter.length,'Single connection is not centered');
+ require(!checkCenteredPorts(arrows,allBoxes).offCenter.length,'Single connection is not centered');
  return routes.reduce((sum,r,i)=>sum+routes.slice(i+1).reduce((n,q)=>n+relation(tidy(r.pts),tidy(q.pts)).crossing,0),0);
 }

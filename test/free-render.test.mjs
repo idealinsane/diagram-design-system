@@ -187,3 +187,23 @@ test('badge style attaches numbered badges to assets and a leaderless legend ins
  assert.match(annotations,/첫 번째/);
  assert.doesNotMatch(order,/첫 번째/);
 });
+
+test('free CLI routes arrows to group frames without targeting inner nodes',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'dds-group-endpoint-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const p=name=>join(dir,name);
+ writeFileSync(p('source.mmd'),'flowchart LR\nA["시작"]\nB["가설 A"]\nC["가설 B"]\nD["끝"]\nA --> G\nG --> D');
+ writeFileSync(p('config.json'),JSON.stringify({spacing:'compact',positions:{A:[0,0],B:[1,0],C:[1,1],D:[2,0]},groups:[{id:'G',title:'가설 추출',nodes:['B','C'],layout:'stack'}]}));
+ execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg')],{stdio:'pipe'});
+ const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8'));
+ const frame=elements.find(e=>e.id==='free-group-G'),arrows=elements.filter(e=>e.type==='arrow');
+ assert.ok(frame);
+ assert.equal(elements.some(e=>e.id==='G'),false);
+ assert.equal(arrows[0].endBinding.elementId,'free-group-G');
+ assert.equal(arrows[1].startBinding.elementId,'free-group-G');
+ for(const [a,side] of [[arrows[0],'end'],[arrows[1],'start']]){
+  const pt=a.points[side==='end'?a.points.length-1:0];
+  const x=a.x+pt[0],y=a.y+pt[1];
+  assert.ok(Math.abs(x-frame.x)<0.6||Math.abs(x-(frame.x+frame.width))<0.6,'group endpoint should sit on frame edge');
+  assert.ok(y>=frame.y-0.6&&y<=frame.y+frame.height+0.6);
+ }
+});
