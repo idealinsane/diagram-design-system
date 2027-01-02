@@ -196,6 +196,8 @@ test('free CLI routes arrows to group frames without targeting inner nodes',t=>{
  execFileSync(process.execPath,[cli,'free',p('source.mmd'),p('config.json'),p('out.excalidraw'),'--svg',p('out.svg')],{stdio:'pipe'});
  const {elements}=JSON.parse(readFileSync(p('out.excalidraw'),'utf8'));
  const frame=elements.find(e=>e.id==='free-group-G'),arrows=elements.filter(e=>e.type==='arrow');
+ const first=elements.find(e=>e.id==='B'),second=elements.find(e=>e.id==='C');
+ assert.equal(second.y-first.y-first.height,16);
  assert.ok(frame);
  assert.equal(elements.some(e=>e.id==='G'),false);
  assert.equal(arrows[0].endBinding.elementId,'free-group-G');
